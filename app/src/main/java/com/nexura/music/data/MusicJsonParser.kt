@@ -2,6 +2,9 @@ package com.nexura.music.data
 
 import com.google.gson.JsonElement
 import com.google.gson.JsonObject
+import com.google.gson.JsonParser
+import com.google.gson.stream.JsonReader
+import java.io.StringReader
 
 data class MusicTrack(
     val id: String,
@@ -19,6 +22,39 @@ data class MusicTrack(
 
 /** Defensive parsing for the community-observed Yandex Music JSON shapes. */
 object MusicJsonParser {
+    /**
+     * Yandex's download-info endpoint normally returns a JSON array, but some
+     * gateways wrap it in result or return lenient JSON. Parse the raw body so
+     * Retrofit's strict Gson converter cannot fail before we can inspect it.
+     */
+    fun downloadVariants(raw: String): JsonArray? {
+        if (raw.isBlank()) return null
+        return try {
+            val reader = JsonReader(StringReader(raw)).apply { isLenient = true }
+            val root = JsonParser.parseReader(reader)
+            when {
+                root.isJsonArray -> root.asJsonArray
+                !root.isJsonObject -> null
+                else -> {
+                    val obj = root.asJsonObject
+                    val result = obj.get("result") ?: obj.get("downloadInfo") ?: obj.get("variants")
+                    when {
+                        result == null || result.isJsonNull -> null
+                        result.isJsonArray -> result.asJsonArray
+                        result.isJsonObject -> {
+                            val nested = result.asJsonObject
+                            (nested.get("downloadInfo") ?: nested.get("variants") ?: nested.get("items"))
+                                ?.takeIf { it.isJsonArray }?.asJsonArray
+                        }
+                        else -> null
+                    }
+                }
+            }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
     fun tracks(payload: JsonObject): List<MusicTrack> {
         val result = payload.get("result")?.takeUnless { it.isJsonNull } ?: return emptyList()
         val entries = when {
