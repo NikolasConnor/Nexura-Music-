@@ -10,4 +10,10 @@ object MusicServiceFactory {
         .addConverterFactory(GsonConverterFactory.create())
         .build()
         .create(YandexMusicApi::class.java)
+
+    fun createIdentity(): YandexIdentityApi = Retrofit.Builder()
+        .baseUrl(YandexIdentityApi.BASE_URL)
+        .addConverterFactory(GsonConverterFactory.create())
+        .build()
+        .create(YandexIdentityApi::class.java)
 }

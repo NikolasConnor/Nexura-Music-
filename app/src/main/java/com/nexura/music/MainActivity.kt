@@ -98,19 +98,27 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         val yandexAuthSdk = YandexAuthSdk.create(YandexAuthOptions(this))
         tokenVault = TokenVault(applicationContext)
-        musicRepository = MusicRepository(MusicServiceFactory.create(), tokenVault)
+        musicRepository = MusicRepository(MusicServiceFactory.create(), MusicServiceFactory.createIdentity(), tokenVault)
         setContent {
             MaterialTheme(colorScheme = NexuraColorScheme) {
                 var authStatus by rememberSaveable { mutableStateOf("Не подключён") }
                 LaunchedEffect(Unit) {
-                    if (tokenVault.read() != null) authStatus = "Яндекс ID подключён"
+                    if (tokenVault.read() != null) {
+                        authStatus = "Яндекс ID подключён · проверяем доступ к музыке…"
+                        authStatus = musicConnectionLabel()
+                    }
                 }
                 val authLauncher = rememberLauncherForActivityResult(yandexAuthSdk.contract) { result ->
                     when (result) {
                         is YandexAuthResult.Success -> {
                             lifecycleScope.launch {
-                                tokenVault.save(result.token.value)
-                                authStatus = "Яндекс ID подключён"
+                                try {
+                                    tokenVault.save(result.token.value)
+                                    authStatus = "Яндекс ID подключён · проверяем доступ к музыке…"
+                                    authStatus = musicConnectionLabel()
+                                } catch (_: Exception) {
+                                    authStatus = "Вход выполнен, но не удалось безопасно сохранить токен"
+                                }
                             }
                         }
                         is YandexAuthResult.Failure -> {
@@ -141,6 +149,17 @@ class MainActivity : ComponentActivity() {
                     }
                 )
             }
+        }
+    }
+
+    private suspend fun musicConnectionLabel(): String {
+        return when (val result = musicRepository.verifyConnection()) {
+            is MusicResult.Success -> {
+                val login = result.payload.get("login")?.takeUnless { it.isJsonNull }?.asString
+                if (login.isNullOrBlank()) "Яндекс ID подключён · профиль подтверждён, каталог Музыки отдельно не подключён"
+                else "Яндекс ID подключён (@$login) · каталог Музыки отдельно не подключён"
+            }
+            is MusicResult.Failure -> "Яндекс ID подключён · ${result.message}"
         }
     }
 
@@ -330,10 +349,10 @@ private fun SettingsScreen(authStatus: String, onConnect: () -> Unit, onDisconne
         Text("Настройки", color = Color.White, fontSize = 30.sp, fontWeight = FontWeight.Bold)
         GlassCard {
             Text("Аккаунт Яндекса", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
-            Text(authStatus, color = if (authStatus == "Яндекс ID подключён") Color(0xFF75D6A0) else Muted, fontSize = 13.sp)
+            Text(authStatus, color = if (authStatus.startsWith("Яндекс ID подключён")) Color(0xFF75D6A0) else Muted, fontSize = 13.sp)
             Text("Вход использует OAuth Яндекс ID. Он не гарантирует доступ к каталогу Яндекс Музыки. Выход удаляет токен только с этого устройства.",
                 color = Muted, fontSize = 13.sp, lineHeight = 19.sp)
-            if (authStatus == "Яндекс ID подключён") {
+            if (authStatus.startsWith("Яндекс ID подключён")) {
                 Button(onClick = onDisconnect) { Text("Выйти на этом устройстве") }
             } else {
                 Button(onClick = onConnect) { Text("Подключить Яндекс ID") }
