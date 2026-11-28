@@ -53,6 +53,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -89,6 +90,9 @@ class MainActivity : ComponentActivity() {
         setContent {
             MaterialTheme {
                 var authStatus by rememberSaveable { mutableStateOf("Не подключён") }
+                LaunchedEffect(Unit) {
+                    if (tokenVault.read() != null) authStatus = "Яндекс ID подключён"
+                }
                 val authLauncher = rememberLauncherForActivityResult(
                     ActivityResultContracts.StartActivityForResult()
                 ) { result ->
@@ -118,6 +122,12 @@ class MainActivity : ComponentActivity() {
                 NexuraMusicApp(
                     authStatus = authStatus,
                     onSearch = { query -> musicRepository.search(query) },
+                    onDisconnect = {
+                        lifecycleScope.launch {
+                            tokenVault.clear()
+                            authStatus = "Не подключён"
+                        }
+                    },
                     onConnect = {
                         val clientId = BuildConfig.YANDEX_CLIENT_ID
                         if (clientId.isBlank()) {
@@ -139,7 +149,7 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-private fun NexuraMusicApp(authStatus: String, onSearch: suspend (String) -> MusicResult, onConnect: () -> Unit) {
+private fun NexuraMusicApp(authStatus: String, onSearch: suspend (String) -> MusicResult, onDisconnect: () -> Unit, onConnect: () -> Unit) {
     var selected by rememberSaveable { mutableStateOf(Tab.HOME) }
     var query by rememberSaveable { mutableStateOf("") }
 
@@ -157,7 +167,7 @@ private fun NexuraMusicApp(authStatus: String, onSearch: suspend (String) -> Mus
                     Tab.HOME -> HomeScreen(onSearch = { selected = Tab.SEARCH })
                     Tab.SEARCH -> SearchScreen(query = query, onQuery = { query = it }, onSearch = onSearch)
                     Tab.LIBRARY -> LibraryScreen()
-                    Tab.SETTINGS -> SettingsScreen(authStatus = authStatus, onConnect = onConnect)
+                    Tab.SETTINGS -> SettingsScreen(authStatus = authStatus, onConnect = onConnect, onDisconnect = onDisconnect)
                 }
             }
             MiniPlayer()
@@ -289,7 +299,7 @@ private fun LibraryScreen() {
 }
 
 @Composable
-private fun SettingsScreen(authStatus: String, onConnect: () -> Unit) {
+private fun SettingsScreen(authStatus: String, onConnect: () -> Unit, onDisconnect: () -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
         Text("Настройки", color = Color.White, fontSize = 30.sp, fontWeight = FontWeight.Bold)
         GlassCard {
@@ -297,8 +307,10 @@ private fun SettingsScreen(authStatus: String, onConnect: () -> Unit) {
             Text(authStatus, color = if (authStatus == "Яндекс ID подключён") Color(0xFF75D6A0) else Muted, fontSize = 13.sp)
             Text("Вход использует официальный OAuth Яндекс ID. Это само по себе не гарантирует доступ к неофициальному API Яндекс Музыки.",
                 color = Muted, fontSize = 13.sp, lineHeight = 19.sp)
-            androidx.compose.material3.Button(onClick = onConnect) {
-                Text("Подключить Яндекс ID")
+            if (authStatus == "Яндекс ID подключён") {
+                Button(onClick = onDisconnect) { Text("Отключить аккаунт") }
+            } else {
+                Button(onClick = onConnect) { Text("Подключить Яндекс ID") }
             }
         }
         GlassCard {
