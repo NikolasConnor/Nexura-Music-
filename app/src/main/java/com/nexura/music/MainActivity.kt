@@ -46,6 +46,7 @@ import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material.icons.rounded.Search
@@ -525,7 +526,11 @@ private fun SettingsScreen(authStatus: String, musicTokenStatus: String, onSaveM
 }
 
 @Composable
-private fun MiniPlayer(onClick: () -> Unit) {
+private fun MiniPlayer(
+    playbackState: PlaybackUiState,
+    onClick: () -> Unit,
+    onTogglePlayback: () -> Unit
+) {
     Surface(color = Color(0x332D243B), shape = RoundedCornerShape(18.dp),
         modifier = Modifier.fillMaxWidth().border(1.dp, BorderGlass, RoundedCornerShape(18.dp)).clickable(onClick = onClick)) {
         Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -534,17 +539,33 @@ private fun MiniPlayer(onClick: () -> Unit) {
             }
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
-                Text("Плеер Nexura", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
-                Text("Ожидает подключения", color = Muted, fontSize = 11.sp)
+                Text(playbackState.title, color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, maxLines = 1)
+                Text(
+                    playbackState.error ?: playbackState.artist,
+                    color = if (playbackState.error != null) Accent else Muted,
+                    fontSize = 11.sp,
+                    maxLines = 1
+                )
             }
-            Icon(Icons.Rounded.PlayArrow, contentDescription = "Воспроизведение недоступно", tint = Muted, modifier = Modifier.size(25.dp))
+            IconButton(onClick = onTogglePlayback) {
+                Icon(
+                    if (playbackState.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                    contentDescription = if (playbackState.isPlaying) "Пауза" else "Воспроизвести",
+                    tint = Color.White,
+                    modifier = Modifier.size(25.dp)
+                )
+            }
         }
     }
 }
 
-
 @Composable
-private fun PlayerScreen() {
+private fun PlayerScreen(
+    playbackState: PlaybackUiState,
+    onTogglePlayback: () -> Unit,
+    onSkipPrevious: () -> Unit,
+    onSkipNext: () -> Unit
+) {
     Column(
         modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(22.dp),
@@ -563,30 +584,49 @@ private fun PlayerScreen() {
             Icon(Icons.Rounded.Headphones, contentDescription = null, tint = Color(0xCCFFFFFF), modifier = Modifier.size(82.dp))
         }
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text("Трек пока не выбран", color = Color.White, fontSize = 23.sp, fontWeight = FontWeight.Bold)
-            Text("Подключите каталог Яндекс Музыки", color = Muted, fontSize = 14.sp)
+            Text(playbackState.title, color = Color.White, fontSize = 23.sp, fontWeight = FontWeight.Bold)
+            Text(playbackState.artist, color = Muted, fontSize = 14.sp)
+            if (playbackState.error != null) {
+                Text(playbackState.error, color = Accent, fontSize = 12.sp)
+            }
         }
         LinearProgressIndicator(
-            progress = { 0f },
+            progress = { if (playbackState.isBuffering) 0.35f else 0f },
             modifier = Modifier.fillMaxWidth(),
             color = Accent,
             trackColor = Color(0x33FFFFFF)
         )
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = {}, enabled = false) {
-                Icon(Icons.Rounded.SkipPrevious, contentDescription = "Предыдущий трек", tint = Muted, modifier = Modifier.size(32.dp))
+            IconButton(onClick = onSkipPrevious) {
+                Icon(Icons.Rounded.SkipPrevious, contentDescription = "Предыдущий трек", tint = Color.White, modifier = Modifier.size(32.dp))
             }
-            Surface(color = Color(0x44FF4778), shape = CircleShape, modifier = Modifier.size(68.dp)) {
-                Icon(Icons.Rounded.PlayArrow, contentDescription = "Воспроизведение пока недоступно", tint = Color.White, modifier = Modifier.padding(16.dp).size(36.dp))
+            Surface(color = Color(0x44FF4778), shape = CircleShape, modifier = Modifier.size(68.dp).clickable(onClick = onTogglePlayback)) {
+                Icon(
+                    if (playbackState.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                    contentDescription = if (playbackState.isPlaying) "Пауза" else "Воспроизвести",
+                    tint = Color.White,
+                    modifier = Modifier.padding(16.dp).size(36.dp)
+                )
             }
-            IconButton(onClick = {}, enabled = false) {
-                Icon(Icons.Rounded.SkipNext, contentDescription = "Следующий трек", tint = Muted, modifier = Modifier.size(32.dp))
+            IconButton(onClick = onSkipNext) {
+                Icon(Icons.Rounded.SkipNext, contentDescription = "Следующий трек", tint = Color.White, modifier = Modifier.size(32.dp))
             }
         }
         GlassCard {
-            Text("Воспроизведение ещё не подключено", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
-            Text("Media3 уже добавлен. Для запуска музыки нужно подтвердить разрешённый способ получения потока от Яндекс Музыки. Защиту DRM мы обходить не будем.",
-                color = Muted, fontSize = 13.sp, lineHeight = 19.sp)
+            Text(
+                if (playbackState.isPlaying) "Воспроизведение активно"
+                else if (playbackState.isBuffering) "Подключаем аудиопоток…"
+                else "Готов к воспроизведению",
+                color = Color.White,
+                fontSize = 16.sp,
+                fontWeight = FontWeight.SemiBold
+            )
+            Text(
+                "Nexura использует только полный MP3-поток, который Яндекс вернул для вашего аккаунта. Превью и защищённые потоки не воспроизводятся.",
+                color = Muted,
+                fontSize = 13.sp,
+                lineHeight = 19.sp
+            )
         }
     }
 }
