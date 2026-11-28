@@ -47,7 +47,7 @@ class MusicRepository(
             if (uid.isNullOrBlank()) {
                 MusicResult.Failure("Музыкальный API ответил, но не вернул ID музыкального аккаунта. Доступ к библиотеке не подтверждён.")
             } else {
-                MusicResult.Success(status)
+                MusicResult.Success(status.asObjectOrNull() ?: JsonObject())
             }
         } catch (error: Exception) {
             MusicResult.Failure(musicError(error))
