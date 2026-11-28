@@ -39,6 +39,7 @@ class PlaybackController(
     private val controllerFuture = MediaController.Builder(appContext, sessionToken).buildAsync()
     private var controller: MediaController? = null
     @Volatile private var currentArtworkUrl: String? = null
+    private var lastPlaybackError: String? = null
     private val progressHandler = Handler(Looper.getMainLooper())
     private val progressRunnable = object : Runnable {
         override fun run() {
@@ -62,8 +63,8 @@ class PlaybackController(
         }
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) = publish()
         override fun onPlayerError(error: PlaybackException) {
-            val current = snapshot()
-            onStateChanged(current.copy(error = error.message ?: "Ошибка воспроизведения"))
+            lastPlaybackError = error.message ?: "Ошибка воспроизведения"
+            publish()
         }
     }
 
@@ -73,12 +74,14 @@ class PlaybackController(
                 controller = controllerFuture.get().also { it.addListener(listener) }
                 publish()
             } catch (error: Exception) {
-                onStateChanged(PlaybackUiState(error = error.message ?: "Не удалось подключить системный плеер"))
+                lastPlaybackError = error.message ?: "Не удалось подключить системный плеер"
+                publish()
             }
         }, mainExecutor)
     }
 
     fun play(url: String, title: String, artist: String, artworkUrl: String? = null) {
+        lastPlaybackError = null
         currentArtworkUrl = artworkUrl?.takeIf { it.isNotBlank() }
         controllerFuture.addListener({
             try {
@@ -99,12 +102,14 @@ class PlaybackController(
                 player.play()
                 publish()
             } catch (error: Exception) {
-                onStateChanged(snapshot().copy(error = error.message ?: "Не удалось начать воспроизведение"))
+                lastPlaybackError = error.message ?: "Не удалось начать воспроизведение"
+                publish()
             }
         }, mainExecutor)
     }
 
     fun stop() {
+        lastPlaybackError = null
         currentArtworkUrl = null
         controller?.stop()
         controller?.clearMediaItems()
@@ -151,7 +156,7 @@ class PlaybackController(
             artworkUrl = currentArtworkUrl,
             currentPositionMs = player?.currentPosition?.coerceAtLeast(0L) ?: 0L,
             durationMs = player?.duration?.takeIf { it != C.TIME_UNSET && it > 0L } ?: 0L,
-            error = null
+            error = lastPlaybackError
         )
     }
 }
