@@ -9,6 +9,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -79,13 +80,14 @@ private fun NexuraMusicApp() {
         Column(Modifier.fillMaxSize().padding(horizontal = 20.dp, vertical = 22.dp)) {
             Header()
             Spacer(Modifier.height(24.dp))
-            when (selected) {
-                Tab.HOME -> HomeScreen(onSearch = { selected = Tab.SEARCH })
-                Tab.SEARCH -> SearchScreen(query = query, onQuery = { query = it })
-                Tab.LIBRARY -> LibraryScreen()
-                Tab.SETTINGS -> SettingsScreen()
+            Box(Modifier.weight(1f).fillMaxWidth()) {
+                when (selected) {
+                    Tab.HOME -> HomeScreen(onSearch = { selected = Tab.SEARCH })
+                    Tab.SEARCH -> SearchScreen(query = query, onQuery = { query = it })
+                    Tab.LIBRARY -> LibraryScreen()
+                    Tab.SETTINGS -> SettingsScreen()
+                }
             }
-            Spacer(Modifier.weight(1f))
             MiniPlayer()
             Spacer(Modifier.height(12.dp))
             BottomBar(selected = selected, onSelect = { selected = it })
@@ -249,7 +251,7 @@ private fun BottomItem(tab: Tab, selected: Tab, icon: androidx.compose.ui.graphi
 }
 
 @Composable
-private fun GlassCard(content: @Composable Column.() -> Unit) {
+private fun GlassCard(content: @Composable ColumnScope.() -> Unit) {
     Surface(color = Glass, shape = RoundedCornerShape(26.dp),
         modifier = Modifier.fillMaxWidth().border(1.dp, BorderGlass, RoundedCornerShape(26.dp))) {
         Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(6.dp), content = content)
