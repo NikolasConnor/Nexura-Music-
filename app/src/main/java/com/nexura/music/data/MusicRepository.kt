@@ -191,8 +191,9 @@ class MusicRepository(
         val token = tokenVault.readMusicToken()
             ?: return MusicStreamResult.Failure("Подключите музыкальный токен в настройках")
         return try {
-            val downloadInfo = api.trackDownloadInfo(authorization(token), trackId)
-            val variants = extractDownloadVariants(downloadInfo)
+            val downloadInfoBody = api.trackDownloadInfo(authorization(token), trackId)
+            val downloadInfoRaw = downloadInfoBody.use { it.string() }
+            val variants = MusicJsonParser.downloadVariants(downloadInfoRaw)
                 ?: return MusicStreamResult.Failure("Яндекс вернул неожиданный формат данных аудиопотока.")
             val variant = variants.mapNotNull { item ->
                 if (!item.isJsonObject) return@mapNotNull null
@@ -265,13 +266,6 @@ class MusicRepository(
 
     private fun com.google.gson.JsonElement.primitiveText(): String? =
         takeUnless { it.isJsonNull || !it.isJsonPrimitive }?.asString?.takeIf { it.isNotBlank() }
-
-    private fun extractDownloadVariants(payload: JsonElement): JsonArray? {
-        if (payload.isJsonArray) return payload.asJsonArray
-        if (!payload.isJsonObject) return null
-        val result = payload.asJsonObject.get("result") ?: return null
-        return result.takeIf { it.isJsonArray }?.asJsonArray
-    }
 
     private fun extractTrackArray(payload: JsonElement): JsonArray? {
         if (payload.isJsonArray) return payload.asJsonArray
