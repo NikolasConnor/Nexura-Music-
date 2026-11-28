@@ -1,0 +1,23 @@
+package com.nexura.music.data
+
+import com.google.gson.JsonObject
+import retrofit2.http.GET
+import retrofit2.http.Header
+import retrofit2.http.Query
+
+/**
+ * Community-observed API contract. Yandex Music's full catalog API is undocumented
+ * for third-party clients; keep it isolated and expect breaking changes.
+ */
+interface YandexMusicApi {
+    @GET("search")
+    suspend fun search(
+        @Header("Authorization") authorization: String,
+        @Query("text") text: String,
+        @Query("type") type: String = "all",
+        @Query("page") page: Int = 0,
+        @Query("nocorrect") noCorrect: Boolean = false
+    ): JsonObject
+
+    companion object { const val BASE_URL = "https://api.music.yandex.net/" }
+}
