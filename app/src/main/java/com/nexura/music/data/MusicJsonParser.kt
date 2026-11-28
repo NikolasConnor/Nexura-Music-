@@ -9,7 +9,13 @@ data class MusicTrack(
     val artists: String,
     val coverUri: String?,
     val durationMs: Long?
-)
+) {
+    val artworkUrl: String?
+        get() = coverUri?.takeIf { it.isNotBlank() }?.let { cover ->
+            if (cover.startsWith("https://") || cover.startsWith("http://")) cover
+            else "https://${cover.replace("%%", "400x400")}"
+        }
+
 
 /** Defensive parsing for the community-observed Yandex Music JSON shapes. */
 object MusicJsonParser {
