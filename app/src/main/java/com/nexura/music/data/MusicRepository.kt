@@ -8,6 +8,9 @@ import java.io.StringReader
 import java.security.MessageDigest
 import java.io.IOException
 import retrofit2.HttpException
+import javax.crypto.Mac
+import javax.crypto.spec.SecretKeySpec
+import android.util.Base64
 
 sealed interface MusicResult {
     data class Success(val payload: JsonObject) : MusicResult
@@ -19,10 +22,16 @@ sealed interface MusicStreamResult {
     data class Failure(val message: String) : MusicStreamResult
 }
 
+sealed interface MusicLyricsResult {
+    data class Success(val lines: List<LyricLine>) : MusicLyricsResult
+    data class Failure(val message: String) : MusicLyricsResult
+}
+
 class MusicRepository(
     private val api: YandexMusicApi,
     private val identityApi: YandexIdentityApi,
-    private val tokenVault: TokenVault
+    private val tokenVault: TokenVault,
+    private val cache: MusicCache
 ) {
     /** Confirms Yandex ID identity only; it is never reused as a Music API credential. */
     suspend fun verifyConnection(): MusicResult {
@@ -35,6 +44,10 @@ class MusicRepository(
         } catch (error: Exception) {
             MusicResult.Failure(identityError(error))
         }
+    }
+
+    suspend fun refreshLibraryCache() {
+        cache.clearLibrary()
     }
 
     suspend fun verifyMusicAccess(): MusicResult {
@@ -62,6 +75,7 @@ class MusicRepository(
     suspend fun likedTracks(): MusicResult {
         val token = tokenVault.readMusicToken()
             ?: return MusicResult.Failure("Подключите отдельный токен Яндекс Музыки в настройках")
+        cache.read("liked_tracks", 10 * 60 * 1000L)?.let { return MusicResult.Success(it) }
         val auth = authorization(token)
         return try {
             val account = api.accountStatus(auth)
@@ -87,9 +101,11 @@ class MusicRepository(
             }.distinct()
 
             if (trackIds.isEmpty()) {
-                return MusicResult.Success(JsonObject().apply {
+                val empty = JsonObject().apply {
                     add("result", JsonObject().apply { add("tracks", JsonArray()) })
-                })
+                }
+                cache.write("liked_tracks", empty)
+                return MusicResult.Success(empty)
             }
 
             val fullTracks = JsonArray()
@@ -108,10 +124,13 @@ class MusicRepository(
                     ?: return MusicResult.Failure("Получены ID избранных треков, но API вернул неожиданный формат метаданных.")
                 resolved.forEach { fullTracks.add(it) }
             }
-            MusicResult.Success(JsonObject().apply {
+            val payload = JsonObject().apply {
                 add("result", JsonObject().apply { add("tracks", JsonObject().apply { add("results", fullTracks) }) })
-            })
+            }
+            cache.write("liked_tracks", payload)
+            MusicResult.Success(payload)
         } catch (error: Exception) {
+            cache.read("liked_tracks", Long.MAX_VALUE)?.let { return MusicResult.Success(it) }
             MusicResult.Failure(musicError(error))
         }
     }
@@ -129,6 +148,7 @@ class MusicRepository(
                 ?: return MusicResult.Failure("Музыкальный API не вернул ID аккаунта.")
             val response = if (liked) api.likeTrack(auth, userId, trackId)
                 else api.unlikeTrack(auth, userId, trackId)
+            cache.remove("liked_tracks")
             MusicResult.Success(response)
         } catch (error: Exception) {
             MusicResult.Failure(musicError(error))
@@ -138,6 +158,7 @@ class MusicRepository(
     suspend fun playlists(): MusicResult {
         val token = tokenVault.readMusicToken()
             ?: return MusicResult.Failure("Подключите отдельный токен Яндекс Музыки в настройках")
+        cache.read("playlists", 30 * 60 * 1000L)?.let { return MusicResult.Success(it) }
         val auth = authorization(token)
         return try {
             val account = api.accountStatus(auth)
@@ -145,8 +166,11 @@ class MusicRepository(
             val userId = accountObject?.get("uid")?.primitiveText()
                 ?: accountObject?.get("user_id")?.primitiveText()
                 ?: return MusicResult.Failure("Музыкальный API не вернул ID аккаунта.")
-            MusicResult.Success(api.userPlaylists(auth, userId))
+            val payload = api.userPlaylists(auth, userId)
+            cache.write("playlists", payload)
+            MusicResult.Success(payload)
         } catch (error: Exception) {
+            cache.read("playlists", Long.MAX_VALUE)?.let { return MusicResult.Success(it) }
             MusicResult.Failure(musicError(error))
         }
     }
@@ -155,6 +179,7 @@ class MusicRepository(
         if (kind.isBlank()) return MusicResult.Failure("Не указан идентификатор плейлиста")
         val token = tokenVault.readMusicToken()
             ?: return MusicResult.Failure("Подключите отдельный токен Яндекс Музыки в настройках")
+        cache.read("playlist_tracks_$kind", 30 * 60 * 1000L)?.let { return MusicResult.Success(it) }
         val auth = authorization(token)
         return try {
             val account = api.accountStatus(auth)
@@ -174,11 +199,56 @@ class MusicRepository(
                     else fullTracks.add(item)
                 }
             }
-            MusicResult.Success(JsonObject().apply {
+            val payload = JsonObject().apply {
                 add("result", JsonObject().apply { add("tracks", JsonObject().apply { add("results", fullTracks) }) })
-            })
+            }
+            cache.write("playlist_tracks_$kind", payload)
+            MusicResult.Success(payload)
         } catch (error: Exception) {
+            cache.read("playlist_tracks_$kind", Long.MAX_VALUE)?.let { return MusicResult.Success(it) }
             MusicResult.Failure(musicError(error))
+        }
+    }
+
+    suspend fun lyrics(trackId: String): MusicLyricsResult {
+        if (trackId.isBlank()) return MusicLyricsResult.Failure("Сначала выберите трек")
+        val token = tokenVault.readMusicToken()
+            ?: return MusicLyricsResult.Failure("Подключите музыкальный аккаунт в настройках")
+        val cacheKey = "lyrics_$trackId"
+        cache.read(cacheKey, 7L * 24L * 60L * 60L * 1000L)?.get("text")
+            ?.takeIf { it.isJsonPrimitive }?.asString
+            ?.let { cachedText ->
+                val cachedLines = LyricsParser.parse(cachedText)
+                if (cachedLines.isNotEmpty()) return MusicLyricsResult.Success(cachedLines)
+            }
+        return try {
+            val timestamp = System.currentTimeMillis() / 1000L
+            val signature = lyricsSignature(trackId, timestamp)
+            val response = api.trackLyrics(authorization(token), trackId, "LRC", timestamp, signature)
+            val result = response.get("result")?.takeIf { it.isJsonObject }?.asJsonObject ?: response
+            val inlineText = (result.get("text") ?: result.get("lyrics"))?.takeIf { it.isJsonPrimitive }?.asString
+            val rawText = if (!inlineText.isNullOrBlank()) {
+                inlineText
+            } else {
+                val url = result.get("downloadUrl")?.takeIf { it.isJsonPrimitive }?.asString
+                    ?: return MusicLyricsResult.Failure("Для этого трека текст песни недоступен.")
+                val uri = android.net.Uri.parse(url)
+                val host = uri.host.orEmpty()
+                if (uri.scheme != "https" || !(host == "yandex.net" || host.endsWith(".yandex.net") ||
+                            host == "yandex.ru" || host.endsWith(".yandex.ru"))) {
+                    return MusicLyricsResult.Failure("Яндекс вернул небезопасную ссылку на текст песни.")
+                }
+                api.lyricsText(url).use { it.string() }
+            }
+            if (rawText.isBlank()) return MusicLyricsResult.Failure("Текст песни пуст.")
+            cache.write(cacheKey, JsonObject().apply { addProperty("text", rawText) })
+            val lines = LyricsParser.parse(rawText)
+            if (lines.isEmpty()) MusicLyricsResult.Failure("Не удалось разобрать текст песни.")
+            else MusicLyricsResult.Success(lines)
+        } catch (error: Exception) {
+            if (error is HttpException && error.code() == 404) {
+                MusicLyricsResult.Failure("Для этого трека текст песни не найден.")
+            } else MusicLyricsResult.Failure(musicError(error))
         }
     }
 
@@ -242,6 +312,14 @@ class MusicRepository(
             event = parser.next()
         }
         return values.takeIf { listOf("host", "path", "ts", "s").all(it::containsKey) }
+    }
+
+    private fun lyricsSignature(trackId: String, timestamp: Long): String {
+        val key = "p93jhgh689SBReK6ghtw62".toByteArray(Charsets.UTF_8)
+        val mac = Mac.getInstance("HmacSHA256")
+        mac.init(SecretKeySpec(key, "HmacSHA256"))
+        val digest = mac.doFinal("${trackId}${timestamp}".toByteArray(Charsets.UTF_8))
+        return Base64.encodeToString(digest, Base64.NO_WRAP)
     }
 
     private fun md5(value: String): String = MessageDigest.getInstance("MD5")

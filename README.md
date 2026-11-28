@@ -2,7 +2,7 @@
 
 Native Android music client interface for a user's own Yandex Music account. Nexura provides its own Compose interface; the catalog, account, library and eligible audio streams remain provided by Yandex Music.
 
-> **Current status: pre-release development (0.2.0).** Core account separation, catalog search, liked tracks, playlists, artwork and Media3 playback wiring are implemented in the feature branch. This is not yet a verified release: unit tests and the current APK build must pass, then the app must be tested with a real account on an Android device.
+> **Current status: pre-release development (0.3.0).** Core account separation, catalog search, liked tracks, playlists, artwork and Media3 playback wiring are implemented in the feature branch. This is not yet a verified release: unit tests and the current APK build must pass, then the app must be tested with a real account on an Android device.
 
 ## Features implemented
 
@@ -13,7 +13,9 @@ Native Android music client interface for a user's own Yandex Music account. Nex
 - Liked tracks: resolve short like references to full track metadata in batches.
 - User playlist list and playlist contents.
 - Add/remove a track from likes.
-- Track and album artwork in catalog rows and the player.
+- High-resolution track and album artwork with Coil memory/disk caching.
+- Persistent local cache for liked tracks, playlists and playlist contents, including offline fallback and explicit refresh.
+- Track lyrics with LRC timestamp parsing, active-line highlighting and local lyrics cache where the endpoint provides them.
 - Media3 ExoPlayer + MediaSessionService for background playback.
 - Queue navigation, automatic next-track handling, pause/resume, seeking and progress.
 - Playback resolution is restricted to full-length, unencrypted MP3 variants returned for the signed-in account. Preview-only variants and protected transports are not used.

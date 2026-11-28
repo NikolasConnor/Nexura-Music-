@@ -2,7 +2,6 @@ package com.nexura.music.playback
 
 import android.content.ComponentName
 import android.content.Context
-import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import androidx.core.content.ContextCompat
@@ -39,6 +38,7 @@ class PlaybackController(
     )
     private val controllerFuture = MediaController.Builder(appContext, sessionToken).buildAsync()
     private var controller: MediaController? = null
+    @Volatile private var currentArtworkUrl: String? = null
     private val progressHandler = Handler(Looper.getMainLooper())
     private val progressRunnable = object : Runnable {
         override fun run() {
@@ -79,16 +79,20 @@ class PlaybackController(
     }
 
     fun play(url: String, title: String, artist: String, artworkUrl: String? = null) {
+        currentArtworkUrl = artworkUrl?.takeIf { it.isNotBlank() }
         controllerFuture.addListener({
             try {
                 val player = controller ?: controllerFuture.get().also {
                     controller = it
                     it.addListener(listener)
                 }
+                // Do not pass artworkUri to Media3's legacy MediaSession bridge.
+                // Some Android builds recycle the decoded bitmap while scaling metadata,
+                // causing Bitmap.createScaledBitmap() to crash the playback process.
+                // Keep artwork in the app UI; title/artist remain available to system controls.
                 val metadata = MediaMetadata.Builder()
                     .setTitle(title)
                     .setArtist(artist)
-                    .apply { if (!artworkUrl.isNullOrBlank()) setArtworkUri(Uri.parse(artworkUrl)) }
                     .build()
                 player.setMediaItem(MediaItem.Builder().setUri(url).setMediaMetadata(metadata).build())
                 player.prepare()
@@ -101,6 +105,7 @@ class PlaybackController(
     }
 
     fun stop() {
+        currentArtworkUrl = null
         controller?.stop()
         controller?.clearMediaItems()
         publish()
@@ -143,7 +148,7 @@ class PlaybackController(
             artist = metadata?.artist?.toString()?.takeIf { it.isNotBlank() } ?: "Nexura Music",
             isPlaying = player?.isPlaying == true,
             isBuffering = player?.playbackState == Player.STATE_BUFFERING,
-            artworkUrl = metadata?.artworkUri?.toString(),
+            artworkUrl = currentArtworkUrl,
             currentPositionMs = player?.currentPosition?.coerceAtLeast(0L) ?: 0L,
             durationMs = player?.duration?.takeIf { it != C.TIME_UNSET && it > 0L } ?: 0L,
             error = null

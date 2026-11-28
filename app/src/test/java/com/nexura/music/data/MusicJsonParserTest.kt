@@ -37,7 +37,7 @@ class MusicJsonParserTest {
         assertEquals("Example Artist", tracks[0].artists)
         assertEquals(214000L, tracks[0].durationMs)
         assertEquals("cover.example/album/%%", tracks[0].coverUri)
-        assertEquals("https://cover.example/album/200x200", tracks[0].artworkUrl)
+        assertEquals("https://cover.example/album/600x600", tracks[0].artworkUrl)
     }
 
     @Test

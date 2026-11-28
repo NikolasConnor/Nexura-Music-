@@ -15,7 +15,7 @@ data class MusicTrack(
     val artworkUrl: String?
         get() = coverUri?.takeIf { it.isNotBlank() }?.let { cover ->
             if (cover.startsWith("https://") || cover.startsWith("http://")) cover
-            else "https://${cover.replace("%%", "200x200")}"
+            else "https://${cover.replace("%%", "600x600")}"
         }
 }
 
