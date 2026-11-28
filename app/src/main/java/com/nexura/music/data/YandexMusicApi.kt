@@ -1,10 +1,13 @@
 package com.nexura.music.data
 
+import com.google.gson.JsonArray
 import com.google.gson.JsonObject
 import retrofit2.http.GET
 import retrofit2.http.Header
 import retrofit2.http.Query
 import retrofit2.http.Path
+import retrofit2.http.Url
+import okhttp3.ResponseBody
 
 /**
  * Community-observed API contract. Yandex Music's full catalog API is undocumented
@@ -31,6 +34,15 @@ interface YandexMusicApi {
         @Header("Authorization") authorization: String,
         @Query("track-ids") trackIds: String
     ): JsonObject
+
+    @GET("tracks/{trackId}/download-info")
+    suspend fun trackDownloadInfo(
+        @Header("Authorization") authorization: String,
+        @Path("trackId") trackId: String
+    ): JsonArray
+
+    @GET
+    suspend fun downloadInfoXml(@Url url: String): ResponseBody
 
     @GET("users/{userId}/likes/tracks")
     suspend fun likedTracks(
