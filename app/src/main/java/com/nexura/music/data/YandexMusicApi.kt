@@ -51,7 +51,7 @@ interface YandexMusicApi {
     suspend fun trackDownloadInfo(
         @Header("Authorization") authorization: String,
         @Path("trackId") trackId: String
-    ): JsonElement
+    ): ResponseBody
 
     @GET
     suspend fun downloadInfoXml(@Url url: String): ResponseBody
