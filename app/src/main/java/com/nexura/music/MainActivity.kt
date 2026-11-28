@@ -98,7 +98,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         val yandexAuthSdk = YandexAuthSdk.create(YandexAuthOptions(this))
         tokenVault = TokenVault(applicationContext)
-        musicRepository = MusicRepository(MusicServiceFactory.create(), tokenVault)
+        musicRepository = MusicRepository(MusicServiceFactory.create(), MusicServiceFactory.createIdentity(), tokenVault)
         setContent {
             MaterialTheme(colorScheme = NexuraColorScheme) {
                 var authStatus by rememberSaveable { mutableStateOf("Не подключён") }
@@ -154,7 +154,11 @@ class MainActivity : ComponentActivity() {
 
     private suspend fun musicConnectionLabel(): String {
         return when (val result = musicRepository.verifyConnection()) {
-            is MusicResult.Success -> "Яндекс ID подключён · Музыка доступна"
+            is MusicResult.Success -> {
+                val login = result.payload.get("login")?.takeUnless { it.isJsonNull }?.asString
+                if (login.isNullOrBlank()) "Яндекс ID подключён · профиль подтверждён, каталог Музыки отдельно не подключён"
+                else "Яндекс ID подключён (@$login) · каталог Музыки отдельно не подключён"
+            }
             is MusicResult.Failure -> "Яндекс ID подключён · ${result.message}"
         }
     }
