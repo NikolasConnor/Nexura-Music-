@@ -1,13 +1,21 @@
 package com.nexura.music.data
 
 import com.google.gson.JsonArray
+import android.util.Xml
 import com.google.gson.JsonObject
+import java.io.StringReader
+import java.security.MessageDigest
 import java.io.IOException
 import retrofit2.HttpException
 
 sealed interface MusicResult {
     data class Success(val payload: JsonObject) : MusicResult
     data class Failure(val message: String) : MusicResult
+}
+
+sealed interface MusicStreamResult {
+    data class Success(val url: String) : MusicStreamResult
+    data class Failure(val message: String) : MusicStreamResult
 }
 
 class MusicRepository(
@@ -138,6 +146,69 @@ class MusicRepository(
             MusicResult.Failure(musicError(error))
         }
     }
+
+    /**
+     * Resolve only an unencrypted, full-length MP3 variant returned for the signed-in
+     * account. Preview-only and encrypted transports are deliberately not used.
+     */
+    suspend fun resolvePlayableUrl(trackId: String): MusicStreamResult {
+        if (trackId.isBlank()) return MusicStreamResult.Failure("Не указан ID трека")
+        val token = tokenVault.readMusicToken()
+            ?: return MusicStreamResult.Failure("Подключите музыкальный токен в настройках")
+        return try {
+            val variants = api.trackDownloadInfo(authorization(token), trackId)
+            val variant = variants.mapNotNull { item ->
+                if (!item.isJsonObject) return@mapNotNull null
+                val obj = item.asJsonObject
+                val isFullLength = obj.get("preview")?.takeIf { it.isJsonPrimitive }?.asBoolean == false
+                val isMp3 = obj.get("codec")?.takeIf { it.isJsonPrimitive }?.asString == "mp3"
+                if (!isFullLength || !isMp3) return@mapNotNull null
+                obj
+            }.maxByOrNull { it.get("bitrateInKbps")?.takeIf { v -> v.isJsonPrimitive }?.asInt ?: 0 }
+                ?: return MusicStreamResult.Failure("Яндекс не предоставил полный MP3-поток. Проверьте подписку и доступность трека. Превью и защищённые потоки не используются.")
+
+            val infoUrl = variant.get("downloadInfoUrl")?.takeIf { it.isJsonPrimitive }?.asString
+                ?.takeIf { it.startsWith("https://") }
+                ?: return MusicStreamResult.Failure("Яндекс не вернул ссылку на данные потока.")
+            val xml = api.downloadInfoXml(infoUrl).string()
+            val info = parseDownloadInfo(xml)
+                ?: return MusicStreamResult.Failure("Не удалось прочитать параметры аудиопотока.")
+            val host = info["host"].orEmpty()
+            val path = info["path"].orEmpty()
+            val timestamp = info["ts"].orEmpty()
+            val salt = info["s"].orEmpty()
+            if (!(host == "yandex.net" || host.endsWith(".yandex.net")) ||
+                !path.startsWith("/") || timestamp.isBlank() || salt.isBlank()
+            ) {
+                return MusicStreamResult.Failure("Яндекс вернул некорректные параметры аудиопотока.")
+            }
+            val signature = md5("XGRlBW9FXlekgbPrRHuSiA" + path.removePrefix("/") + salt)
+            MusicStreamResult.Success("https://$host/get-mp3/$signature/$timestamp$path")
+        } catch (error: Exception) {
+            MusicStreamResult.Failure(musicError(error))
+        }
+    }
+
+    private fun parseDownloadInfo(xml: String): Map<String, String>? {
+        val values = mutableMapOf<String, String>()
+        val parser = Xml.newPullParser()
+        parser.setInput(StringReader(xml))
+        var event = parser.eventType
+        while (event != org.xmlpull.v1.XmlPullParser.END_DOCUMENT) {
+            if (event == org.xmlpull.v1.XmlPullParser.START_TAG) {
+                val key = parser.name
+                if (key == "host" || key == "path" || key == "ts" || key == "s") {
+                    values[key] = parser.nextText()
+                }
+            }
+            event = parser.next()
+        }
+        return values.takeIf { listOf("host", "path", "ts", "s").all(it::containsKey) }
+    }
+
+    private fun md5(value: String): String = MessageDigest.getInstance("MD5")
+        .digest(value.toByteArray(Charsets.UTF_8))
+        .joinToString("") { byte -> "%02x".format(byte) }
 
     suspend fun search(query: String): MusicResult {
         if (query.isBlank()) return MusicResult.Failure("Введите название трека или исполнителя")
