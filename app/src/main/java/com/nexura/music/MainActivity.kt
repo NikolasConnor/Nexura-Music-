@@ -225,6 +225,7 @@ class MainActivity : ComponentActivity() {
     private fun playCurrentQueueTrack() {
         val track = playbackQueue.getOrNull(playbackQueueIndex) ?: return
         val requestId = ++playbackRequestId
+        playbackController.stop()
         playbackUiState.value = PlaybackUiState(
             title = track.title,
             artist = track.artists.ifBlank { "Nexura Music" },
