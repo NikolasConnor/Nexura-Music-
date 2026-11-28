@@ -4,6 +4,7 @@ import com.google.gson.JsonElement
 import com.google.gson.JsonArray
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
+import com.google.gson.Strictness
 import com.google.gson.stream.JsonReader
 import java.io.StringReader
 
@@ -31,7 +32,7 @@ object MusicJsonParser {
     fun downloadVariants(raw: String): JsonArray? {
         if (raw.isBlank()) return null
         return try {
-            val reader = JsonReader(StringReader(raw)).apply { isLenient = true }
+            val reader = JsonReader(StringReader(raw)).apply { setStrictness(Strictness.LENIENT) }
             val root = JsonParser.parseReader(reader)
             when {
                 root.isJsonArray -> root.asJsonArray
