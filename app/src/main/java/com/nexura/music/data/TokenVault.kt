@@ -17,36 +17,47 @@ import javax.crypto.spec.GCMParameterSpec
 private val Context.securePrefs by preferencesDataStore(name = "nexura_secure")
 private val TOKEN_CIPHER = stringPreferencesKey("oauth_ciphertext")
 private val TOKEN_IV = stringPreferencesKey("oauth_iv")
+private val MUSIC_TOKEN_CIPHER = stringPreferencesKey("music_oauth_ciphertext")
+private val MUSIC_TOKEN_IV = stringPreferencesKey("music_oauth_iv")
 
-/** AES/GCM token encryption with a non-exportable Android Keystore key. */
+/** Stores identity and music credentials separately, encrypted with Android Keystore AES/GCM. */
 class TokenVault(private val context: Context) {
-    suspend fun save(token: String) {
+    suspend fun save(token: String) = saveEncrypted(token, TOKEN_CIPHER, TOKEN_IV)
+    suspend fun read(): String? = readEncrypted(TOKEN_CIPHER, TOKEN_IV)
+    suspend fun clear() = clearEncrypted(TOKEN_CIPHER, TOKEN_IV)
+
+    /** A Yandex Music API token is distinct from a Yandex ID LoginSDK token. */
+    suspend fun saveMusicToken(token: String) = saveEncrypted(token, MUSIC_TOKEN_CIPHER, MUSIC_TOKEN_IV)
+    suspend fun readMusicToken(): String? = readEncrypted(MUSIC_TOKEN_CIPHER, MUSIC_TOKEN_IV)
+    suspend fun clearMusicToken() = clearEncrypted(MUSIC_TOKEN_CIPHER, MUSIC_TOKEN_IV)
+
+    private suspend fun saveEncrypted(token: String, cipherKey: androidx.datastore.preferences.core.Preferences.Key<String>, ivKey: androidx.datastore.preferences.core.Preferences.Key<String>) {
         require(token.isNotBlank())
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.ENCRYPT_MODE, getOrCreateKey())
         val encrypted = cipher.doFinal(token.toByteArray(Charsets.UTF_8))
         context.securePrefs.edit { prefs ->
-            prefs[TOKEN_CIPHER] = Base64.encodeToString(encrypted, Base64.NO_WRAP)
-            prefs[TOKEN_IV] = Base64.encodeToString(cipher.iv, Base64.NO_WRAP)
+            prefs[cipherKey] = Base64.encodeToString(encrypted, Base64.NO_WRAP)
+            prefs[ivKey] = Base64.encodeToString(cipher.iv, Base64.NO_WRAP)
         }
     }
 
-    suspend fun read(): String? {
+    private suspend fun readEncrypted(cipherKey: androidx.datastore.preferences.core.Preferences.Key<String>, ivKey: androidx.datastore.preferences.core.Preferences.Key<String>): String? {
         val prefs = context.securePrefs.data.first()
-        val encoded = prefs[TOKEN_CIPHER] ?: return null
-        val iv = prefs[TOKEN_IV]?.let { Base64.decode(it, Base64.NO_WRAP) } ?: return null
+        val encoded = prefs[cipherKey] ?: return null
+        val iv = prefs[ivKey]?.let { Base64.decode(it, Base64.NO_WRAP) } ?: return null
         return try {
             val cipher = Cipher.getInstance("AES/GCM/NoPadding")
             cipher.init(Cipher.DECRYPT_MODE, getOrCreateKey(), GCMParameterSpec(128, iv))
             String(cipher.doFinal(Base64.decode(encoded, Base64.NO_WRAP)), Charsets.UTF_8)
         } catch (_: Exception) {
-            clear()
+            clearEncrypted(cipherKey, ivKey)
             null
         }
     }
 
-    suspend fun clear() {
-        context.securePrefs.edit { it.remove(TOKEN_CIPHER); it.remove(TOKEN_IV) }
+    private suspend fun clearEncrypted(cipherKey: androidx.datastore.preferences.core.Preferences.Key<String>, ivKey: androidx.datastore.preferences.core.Preferences.Key<String>) {
+        context.securePrefs.edit { it.remove(cipherKey); it.remove(ivKey) }
     }
 
     private fun getOrCreateKey(): SecretKey {
