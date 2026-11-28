@@ -333,9 +333,9 @@ private fun HomeScreen(onSearch: () -> Unit, onLibrary: () -> Unit) {
             GlassCard {
                 Text("ВАША МУЗЫКА", color = Accent, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
                 Spacer(Modifier.height(18.dp))
-                Text("Подключим Яндекс ID", color = Color.White, fontSize = 21.sp, fontWeight = FontWeight.SemiBold)
+                Text("Ваша музыка рядом", color = Color.White, fontSize = 21.sp, fontWeight = FontWeight.SemiBold)
                 Spacer(Modifier.height(7.dp))
-                Text("После проверки доступа к музыкальному API здесь появятся библиотека и рекомендации.",
+                Text("Откройте избранное или плейлисты — библиотека синхронизируется с вашим аккаунтом.",
                     color = Muted, fontSize = 13.sp, lineHeight = 19.sp)
             }
         }
@@ -344,15 +344,15 @@ private fun HomeScreen(onSearch: () -> Unit, onLibrary: () -> Unit) {
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 QuickTile("Поиск", Icons.Rounded.Search, Modifier.weight(1f), onSearch)
                 QuickTile("Избранное", Icons.Rounded.Favorite, Modifier.weight(1f), onLibrary)
-                QuickTile("Коллекция", Icons.Rounded.LibraryMusic, Modifier.weight(1f)) {}
+                QuickTile("Коллекция", Icons.Rounded.LibraryMusic, Modifier.weight(1f), onLibrary)
             }
         }
         item {
             GlassCard {
                 Text("ПЕРВЫЙ ЗАПУСК", color = Accent, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
                 Spacer(Modifier.height(8.dp))
-                Text("Пока без подключения", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
-                Text("Это интерфейс клиента. Каталог, аккаунт и музыкальная библиотека должны поступать из Яндекс Музыки.",
+                Text("Каталог и воспроизведение", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+                Text("Ищите треки, открывайте плейлисты и слушайте доступные полные потоки в плеере Nexura.",
                     color = Muted, fontSize = 13.sp, lineHeight = 19.sp)
             }
         }
