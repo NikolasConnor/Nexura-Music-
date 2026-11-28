@@ -12,9 +12,10 @@ import com.nexura.music.data.TokenVault
 import com.nexura.music.data.MusicRepository
 import com.nexura.music.data.MusicServiceFactory
 import com.nexura.music.data.MusicResult
-import net.openid.appauth.AuthorizationException
-import net.openid.appauth.AuthorizationResponse
-import net.openid.appauth.AuthorizationService
+import com.yandex.authsdk.YandexAuthSdk
+import com.yandex.authsdk.YandexAuthOptions
+import com.yandex.authsdk.YandexAuthLoginOptions
+import com.yandex.authsdk.YandexAuthResult
 import kotlinx.coroutines.launch
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -93,13 +94,12 @@ private enum class Tab(val title: String) {
 }
 
 class MainActivity : ComponentActivity() {
-    private lateinit var authorizationService: AuthorizationService
     private lateinit var tokenVault: TokenVault
     private lateinit var musicRepository: MusicRepository
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        authorizationService = AuthorizationService(this)
+        val yandexAuthSdk = YandexAuthSdk.create(YandexAuthOptions(this))
         tokenVault = TokenVault(applicationContext)
         musicRepository = MusicRepository(MusicServiceFactory.create(), tokenVault)
         setContent {
@@ -108,30 +108,20 @@ class MainActivity : ComponentActivity() {
                 LaunchedEffect(Unit) {
                     if (tokenVault.read() != null) authStatus = "Яндекс ID подключён"
                 }
-                val authLauncher = rememberLauncherForActivityResult(
-                    ActivityResultContracts.StartActivityForResult()
-                ) { result ->
-                    val data = result.data
-                    if (result.resultCode == Activity.RESULT_OK && data != null) {
-                        val response = AuthorizationResponse.fromIntent(data)
-                        val authError = AuthorizationException.fromIntent(data)
-                        if (response != null) {
-                            authorizationService.performTokenRequest(response.createTokenExchangeRequest()) { tokenResponse, tokenError ->
-                                val accessToken = tokenResponse?.accessToken
-                                if (accessToken != null) {
-                                    lifecycleScope.launch {
-                                        tokenVault.save(accessToken)
-                                        authStatus = "Яндекс ID подключён"
-                                    }
-                                } else {
-                                    authStatus = tokenError?.errorDescription ?: "Не удалось получить токен"
-                                }
+                val authLauncher = rememberLauncherForActivityResult(yandexAuthSdk.contract) { result ->
+                    when (result) {
+                        is YandexAuthResult.Success -> {
+                            lifecycleScope.launch {
+                                tokenVault.save(result.token.value)
+                                authStatus = "Яндекс ID подключён"
                             }
-                        } else {
-                            authStatus = authError?.errorDescription ?: "Авторизация отменена"
                         }
-                    } else {
-                        authStatus = "Авторизация отменена"
+                        is YandexAuthResult.Failure -> {
+                            authStatus = result.exception.message ?: "Не удалось выполнить вход"
+                        }
+                        YandexAuthResult.Cancelled -> {
+                            authStatus = "Авторизация отменена"
+                        }
                     }
                 }
                 NexuraMusicApp(
@@ -149,8 +139,7 @@ class MainActivity : ComponentActivity() {
                         if (clientId.isBlank()) {
                             authStatus = "Добавьте YANDEX_CLIENT_ID в local.properties"
                         } else {
-                            val request = YandexOAuth.authorizationRequest(clientId)
-                            authLauncher.launch(authorizationService.getAuthorizationRequestIntent(request))
+                            authLauncher.launch(YandexAuthLoginOptions())
                         }
                     }
                 )
@@ -159,7 +148,6 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
-        authorizationService.dispose()
         super.onDestroy()
     }
 }
