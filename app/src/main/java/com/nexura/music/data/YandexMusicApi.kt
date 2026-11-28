@@ -38,5 +38,18 @@ interface YandexMusicApi {
         @Path("userId") userId: String
     ): JsonObject
 
+    @GET("users/{userId}/playlists/list")
+    suspend fun userPlaylists(
+        @Header("Authorization") authorization: String,
+        @Path("userId") userId: String
+    ): JsonObject
+
+    @GET("users/{userId}/playlists/{kind}")
+    suspend fun playlist(
+        @Header("Authorization") authorization: String,
+        @Path("userId") userId: String,
+        @Path("kind") kind: String
+    ): JsonObject
+
     companion object { const val BASE_URL = "https://api.music.yandex.net/" }
 }
