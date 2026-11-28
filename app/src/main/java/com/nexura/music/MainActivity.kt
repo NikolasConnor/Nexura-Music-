@@ -5,6 +5,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -13,20 +14,31 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.Headphones
+import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.LibraryMusic
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
@@ -40,105 +52,215 @@ private val Night = Color(0xFF090A10)
 private val Glass = Color(0x22FFFFFF)
 private val Muted = Color(0xFFAAAAB8)
 private val Accent = Color(0xFFFF4778)
+private val BorderGlass = Color(0x33FFFFFF)
+
+private enum class Tab(val title: String) {
+    HOME("Главная"), SEARCH("Поиск"), LIBRARY("Моя музыка"), SETTINGS("Настройки")
+}
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContent {
-            MaterialTheme {
-                NexuraMusicApp()
-            }
-        }
+        setContent { MaterialTheme { NexuraMusicApp() } }
     }
 }
 
 @Composable
 private fun NexuraMusicApp() {
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(Night)
-    ) {
-        Box(
-            Modifier
-                .size(280.dp)
-                .align(Alignment.TopEnd)
-                .blur(90.dp)
-                .background(Brush.radialGradient(listOf(Color(0x885B35A8), Color.Transparent)))
-        )
-        Box(
-            Modifier
-                .size(240.dp)
-                .align(Alignment.BottomStart)
-                .blur(90.dp)
-                .background(Brush.radialGradient(listOf(Color(0x886E1C48), Color.Transparent)))
-        )
+    var selected by rememberSaveable { mutableStateOf(Tab.HOME) }
+    var query by rememberSaveable { mutableStateOf("") }
 
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(horizontal = 22.dp, vertical = 28.dp),
-            verticalArrangement = Arrangement.spacedBy(22.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Column {
-                    Text("NEXURA", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold, letterSpacing = 3.sp)
-                    Text("MUSIC", color = Accent, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 4.sp)
-                }
-                Surface(shape = CircleShape, color = Glass, modifier = Modifier.border(1.dp, Color(0x33FFFFFF), CircleShape)) {
-                    Icon(Icons.Rounded.Headphones, contentDescription = "Nexura Music", tint = Color.White, modifier = Modifier.padding(12.dp))
-                }
-            }
+    Box(Modifier.fillMaxSize().background(Night)) {
+        Box(Modifier.size(280.dp).align(Alignment.TopEnd).blur(90.dp)
+            .background(Brush.radialGradient(listOf(Color(0x885B35A8), Color.Transparent))))
+        Box(Modifier.size(240.dp).align(Alignment.BottomStart).blur(90.dp)
+            .background(Brush.radialGradient(listOf(Color(0x886E1C48), Color.Transparent))))
 
-            Spacer(Modifier.height(8.dp))
-            Text("Твоя музыка.
-Твой ритм.", color = Color.White, fontSize = 34.sp, lineHeight = 39.sp, fontWeight = FontWeight.Bold)
-            Text("Яндекс Музыка — в новом интерфейсе.", color = Muted, fontSize = 15.sp)
-
-            Surface(
-                modifier = Modifier.fillMaxWidth().height(190.dp).border(1.dp, Color(0x44FFFFFF), RoundedCornerShape(28.dp)),
-                shape = RoundedCornerShape(28.dp),
-                color = Glass
-            ) {
-                Column(
-                    modifier = Modifier.padding(22.dp),
-                    verticalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text("ВАША МУЗЫКА", color = Accent, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
-                    Column {
-                        Text("Подключим Яндекс ID", color = Color.White, fontSize = 21.sp, fontWeight = FontWeight.SemiBold)
-                        Spacer(Modifier.height(6.dp))
-                        Text("Авторизация и синхронизация библиотеки появятся после настройки безопасного OAuth.", color = Muted, fontSize = 13.sp, lineHeight = 18.sp)
-                    }
-                }
-            }
-
-            Text("БЫСТРЫЙ ДОСТУП", color = Muted, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                QuickTile("Поиск", Icons.Rounded.Search, Modifier.weight(1f))
-                QuickTile("Моя музыка", Icons.Rounded.LibraryMusic, Modifier.weight(1f))
-                QuickTile("Избранное", Icons.Rounded.Favorite, Modifier.weight(1f))
+        Column(Modifier.fillMaxSize().padding(horizontal = 20.dp, vertical = 22.dp)) {
+            Header()
+            Spacer(Modifier.height(24.dp))
+            when (selected) {
+                Tab.HOME -> HomeScreen(onSearch = { selected = Tab.SEARCH })
+                Tab.SEARCH -> SearchScreen(query = query, onQuery = { query = it })
+                Tab.LIBRARY -> LibraryScreen()
+                Tab.SETTINGS -> SettingsScreen()
             }
             Spacer(Modifier.weight(1f))
-            Text("ПРЕДВАРИТЕЛЬНЫЙ ЭКРАН · 0.1.0", color = Color(0xFF777785), fontSize = 10.sp, letterSpacing = 1.4.sp)
+            MiniPlayer()
+            Spacer(Modifier.height(12.dp))
+            BottomBar(selected = selected, onSelect = { selected = it })
         }
     }
 }
 
 @Composable
-private fun QuickTile(title: String, icon: androidx.compose.ui.graphics.vector.ImageVector, modifier: Modifier = Modifier) {
-    Column(
-        modifier = modifier
-            .height(92.dp)
-            .background(Glass, RoundedCornerShape(20.dp))
-            .border(1.dp, Color(0x22FFFFFF), RoundedCornerShape(20.dp))
-            .padding(12.dp),
-        verticalArrangement = Arrangement.SpaceBetween
-    ) {
+private fun Header() {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween) {
+        Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+            Text("NEXURA", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold, letterSpacing = 3.sp)
+            Text("MUSIC", color = Accent, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 4.sp)
+        }
+        Surface(shape = CircleShape, color = Glass, modifier = Modifier.border(1.dp, BorderGlass, CircleShape)) {
+            Icon(Icons.Rounded.Headphones, contentDescription = "Nexura Music", tint = Color.White, modifier = Modifier.padding(12.dp))
+        }
+    }
+}
+
+@Composable
+private fun HomeScreen(onSearch: () -> Unit) {
+    LazyColumn(verticalArrangement = Arrangement.spacedBy(18.dp), modifier = Modifier.fillMaxWidth()) {
+        item {
+            Text("Твоя музыка.\nТвой ритм.", color = Color.White, fontSize = 34.sp,
+                lineHeight = 39.sp, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.height(8.dp))
+            Text("Яндекс Музыка — в новом интерфейсе.", color = Muted, fontSize = 15.sp)
+        }
+        item {
+            GlassCard {
+                Text("ВАША МУЗЫКА", color = Accent, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
+                Spacer(Modifier.height(18.dp))
+                Text("Подключим Яндекс ID", color = Color.White, fontSize = 21.sp, fontWeight = FontWeight.SemiBold)
+                Spacer(Modifier.height(7.dp))
+                Text("После настройки безопасной авторизации здесь появятся ваша библиотека и рекомендации.",
+                    color = Muted, fontSize = 13.sp, lineHeight = 19.sp)
+            }
+        }
+        item {
+            Text("БЫСТРЫЙ ДОСТУП", color = Muted, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                QuickTile("Поиск", Icons.Rounded.Search, Modifier.weight(1f), onSearch)
+                QuickTile("Избранное", Icons.Rounded.Favorite, Modifier.weight(1f)) {}
+                QuickTile("Коллекция", Icons.Rounded.LibraryMusic, Modifier.weight(1f)) {}
+            }
+        }
+        item {
+            GlassCard {
+                Text("ПЕРВЫЙ ЗАПУСК", color = Accent, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
+                Spacer(Modifier.height(8.dp))
+                Text("Пока без подключения", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+                Text("Это интерфейс клиента. Каталог, аккаунт и музыкальная библиотека должны поступать из Яндекс Музыки.",
+                    color = Muted, fontSize = 13.sp, lineHeight = 19.sp)
+            }
+        }
+    }
+}
+
+@Composable
+private fun SearchScreen(query: String, onQuery: (String) -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
+        Text("Поиск", color = Color.White, fontSize = 30.sp, fontWeight = FontWeight.Bold)
+        Surface(color = Glass, shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth().border(1.dp, BorderGlass, RoundedCornerShape(18.dp))) {
+            Row(Modifier.padding(horizontal = 16.dp, vertical = 15.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Rounded.Search, contentDescription = null, tint = Muted)
+                Spacer(Modifier.width(10.dp))
+                BasicTextField(value = query, onValueChange = onQuery, singleLine = true,
+                    textStyle = androidx.compose.ui.text.TextStyle(color = Color.White, fontSize = 15.sp),
+                    cursorBrush = Brush.linearGradient(listOf(Accent, Color.White)),
+                    decorationBox = { inner ->
+                        Box {
+                            if (query.isEmpty()) Text("Треки, альбомы, исполнители", color = Muted, fontSize = 15.sp)
+                            inner()
+                        }
+                    })
+            }
+        }
+        GlassCard {
+            Text(if (query.isBlank()) "Ищите любимую музыку" else "Запрос: $query",
+                color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+            Text("Поиск подключится к каталогу Яндекс Музыки после проверки API и авторизации.",
+                color = Muted, fontSize = 13.sp, lineHeight = 19.sp)
+        }
+    }
+}
+
+@Composable
+private fun LibraryScreen() {
+    Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
+        Text("Моя музыка", color = Color.White, fontSize = 30.sp, fontWeight = FontWeight.Bold)
+        GlassCard {
+            Icon(Icons.Rounded.LibraryMusic, contentDescription = null, tint = Accent, modifier = Modifier.size(28.dp))
+            Text("Ваша коллекция появится здесь", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+            Text("Избранные треки, плейлисты, альбомы и исполнители будут синхронизироваться с аккаунтом Яндекс Музыки.",
+                color = Muted, fontSize = 13.sp, lineHeight = 19.sp)
+        }
+    }
+}
+
+@Composable
+private fun SettingsScreen() {
+    Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
+        Text("Настройки", color = Color.White, fontSize = 30.sp, fontWeight = FontWeight.Bold)
+        GlassCard {
+            Text("Аккаунт Яндекса", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+            Text("Не подключён", color = Muted, fontSize = 13.sp)
+            Text("Вход станет доступен после подтверждения безопасного OAuth-сценария.",
+                color = Muted, fontSize = 13.sp, lineHeight = 19.sp)
+        }
+        GlassCard {
+            Text("Внешний вид", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+            Text("Liquid Glass · тёмная тема", color = Muted, fontSize = 13.sp)
+            Text("Облегчённый режим эффектов будет добавлен для слабых устройств.",
+                color = Muted, fontSize = 13.sp, lineHeight = 19.sp)
+        }
+        Text("Nexura Music 0.1.0 · Android 8.0+", color = Muted, fontSize = 12.sp)
+    }
+}
+
+@Composable
+private fun MiniPlayer() {
+    Surface(color = Color(0x332D243B), shape = RoundedCornerShape(18.dp),
+        modifier = Modifier.fillMaxWidth().border(1.dp, BorderGlass, RoundedCornerShape(18.dp))) {
+        Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Surface(color = Color(0x553F3155), shape = RoundedCornerShape(12.dp)) {
+                Icon(Icons.Rounded.Headphones, contentDescription = null, tint = Accent, modifier = Modifier.padding(10.dp))
+            }
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text("Плеер Nexura", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                Text("Ожидает подключения", color = Muted, fontSize = 11.sp)
+            }
+            Icon(Icons.Rounded.PlayArrow, contentDescription = "Воспроизведение недоступно", tint = Muted, modifier = Modifier.size(25.dp))
+        }
+    }
+}
+
+@Composable
+private fun BottomBar(selected: Tab, onSelect: (Tab) -> Unit) {
+    Surface(color = Color(0xCC191923), shape = RoundedCornerShape(24.dp),
+        modifier = Modifier.fillMaxWidth().navigationBarsPadding().border(1.dp, BorderGlass, RoundedCornerShape(24.dp))) {
+        Row(Modifier.padding(vertical = 10.dp, horizontal = 4.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
+            BottomItem(Tab.HOME, selected, Icons.Rounded.Home, onSelect)
+            BottomItem(Tab.SEARCH, selected, Icons.Rounded.Search, onSelect)
+            BottomItem(Tab.LIBRARY, selected, Icons.Rounded.LibraryMusic, onSelect)
+            BottomItem(Tab.SETTINGS, selected, Icons.Rounded.Settings, onSelect)
+        }
+    }
+}
+
+@Composable
+private fun BottomItem(tab: Tab, selected: Tab, icon: androidx.compose.ui.graphics.vector.ImageVector, onSelect: (Tab) -> Unit) {
+    val active = tab == selected
+    Column(Modifier.clickable { onSelect(tab) }.padding(horizontal = 8.dp, vertical = 4.dp),
+        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Icon(icon, contentDescription = tab.title, tint = if (active) Accent else Muted, modifier = Modifier.size(21.dp))
+        Text(tab.title, color = if (active) Color.White else Muted, fontSize = 10.sp, fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal)
+    }
+}
+
+@Composable
+private fun GlassCard(content: @Composable Column.() -> Unit) {
+    Surface(color = Glass, shape = RoundedCornerShape(26.dp),
+        modifier = Modifier.fillMaxWidth().border(1.dp, BorderGlass, RoundedCornerShape(26.dp))) {
+        Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(6.dp), content = content)
+    }
+}
+
+@Composable
+private fun QuickTile(title: String, icon: androidx.compose.ui.graphics.vector.ImageVector, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    Column(modifier.height(92.dp).background(Glass, RoundedCornerShape(20.dp))
+        .border(1.dp, BorderGlass, RoundedCornerShape(20.dp)).clickable(onClick = onClick).padding(12.dp),
+        verticalArrangement = Arrangement.SpaceBetween) {
         Icon(icon, contentDescription = title, tint = Color.White, modifier = Modifier.size(21.dp))
         Text(title, color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Medium)
     }
