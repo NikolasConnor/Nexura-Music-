@@ -1,5 +1,6 @@
 package com.nexura.music.data
 
+import com.google.gson.JsonArray
 import com.google.gson.JsonObject
 import java.io.IOException
 import retrofit2.HttpException
@@ -31,23 +32,56 @@ class MusicRepository(
         val token = tokenVault.readMusicToken()
             ?: return MusicResult.Failure("Не подключён отдельный токен Яндекс Музыки")
         return try {
-            MusicResult.Success(api.accountStatus("OAuth $token"))
+            MusicResult.Success(api.accountStatus(authorization(token)))
         } catch (error: Exception) {
             MusicResult.Failure(musicError(error))
         }
     }
 
+    /**
+     * The likes endpoint returns short references (track id + optional album id),
+     * not complete track objects. Resolve those references through /tracks before
+     * returning data to the UI.
+     */
     suspend fun likedTracks(): MusicResult {
         val token = tokenVault.readMusicToken()
             ?: return MusicResult.Failure("Подключите отдельный токен Яндекс Музыки в настройках")
-        val authorization = "OAuth $token"
+        val auth = authorization(token)
         return try {
-            val account = api.accountStatus(authorization)
+            val account = api.accountStatus(auth)
             val accountObject = account.getAsJsonObject("result")?.getAsJsonObject("account")
-            val userId = accountObject?.get("uid")?.takeUnless { it.isJsonNull }?.asString
-                ?: accountObject?.get("user_id")?.takeUnless { it.isJsonNull }?.asString
+            val userId = accountObject?.get("uid")?.primitiveText()
+                ?: accountObject?.get("user_id")?.primitiveText()
                 ?: return MusicResult.Failure("Музыкальный API не вернул ID аккаунта. Проверьте токен.")
-            MusicResult.Success(api.likedTracks(authorization, userId))
+
+            val likesResponse = api.likedTracks(auth, userId)
+            val shortTracks = likesResponse.getAsJsonObject("result")
+                ?.getAsJsonObject("library")
+                ?.getAsJsonArray("tracks")
+                ?: likesResponse.getAsJsonObject("result")
+                    ?.getAsJsonArray("tracks")
+                ?: return MusicResult.Failure("API вернул неожиданный формат избранного: не найден список result.library.tracks.")
+
+            val trackIds = shortTracks.mapNotNull { item ->
+                if (!item.isJsonObject) return@mapNotNull null
+                val shortTrack = item.asJsonObject
+                val id = shortTrack.get("id")?.primitiveText() ?: return@mapNotNull null
+                val albumId = shortTrack.get("albumId")?.primitiveText()
+                if (albumId.isNullOrBlank()) id else "$id:$albumId"
+            }.distinct()
+
+            if (trackIds.isEmpty()) {
+                return MusicResult.Success(JsonObject().apply {
+                    add("result", JsonObject().apply { add("tracks", JsonArray()) })
+                })
+            }
+
+            val fullTracksResponse = api.tracks(auth, trackIds.joinToString(","))
+            val fullTracks = extractTrackArray(fullTracksResponse)
+                ?: return MusicResult.Failure("Получены ID избранных треков, но API вернул неожиданный формат метаданных.")
+            MusicResult.Success(JsonObject().apply {
+                add("result", JsonObject().apply { add("tracks", JsonObject().apply { add("results", fullTracks) }) })
+            })
         } catch (error: Exception) {
             MusicResult.Failure(musicError(error))
         }
@@ -58,10 +92,25 @@ class MusicRepository(
         val token = tokenVault.readMusicToken()
             ?: return MusicResult.Failure("Подключите отдельный токен Яндекс Музыки в настройках")
         return try {
-            MusicResult.Success(api.search(authorization = "OAuth $token", text = query.trim()))
+            MusicResult.Success(api.search(authorization = authorization(token), text = query.trim()))
         } catch (error: Exception) {
             MusicResult.Failure(musicError(error))
         }
+    }
+
+    private fun authorization(token: String) = "OAuth $token"
+
+    private fun com.google.gson.JsonElement.primitiveText(): String? =
+        takeUnless { it.isJsonNull || !it.isJsonPrimitive }?.asString?.takeIf { it.isNotBlank() }
+
+    private fun extractTrackArray(payload: JsonObject): JsonArray? {
+        val result = payload.get("result") ?: return null
+        if (result.isJsonArray) return result.asJsonArray
+        if (!result.isJsonObject) return null
+        val resultObject = result.asJsonObject
+        return resultObject.getAsJsonArray("tracks")
+            ?: resultObject.getAsJsonObject("tracks")?.getAsJsonArray("results")
+            ?: resultObject.getAsJsonObject("tracks")?.getAsJsonArray("items")
     }
 
     private fun identityError(error: Exception): String = when (error) {
