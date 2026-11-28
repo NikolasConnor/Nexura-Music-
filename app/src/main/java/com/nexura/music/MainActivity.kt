@@ -108,6 +108,7 @@ class MainActivity : ComponentActivity() {
     private val playbackUiState = mutableStateOf(PlaybackUiState())
     private var playbackQueue: List<MusicTrack> = emptyList()
     private var playbackQueueIndex: Int = -1
+    private var playbackRequestId: Long = 0L
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -222,6 +223,7 @@ class MainActivity : ComponentActivity() {
 
     private fun playCurrentQueueTrack() {
         val track = playbackQueue.getOrNull(playbackQueueIndex) ?: return
+        val requestId = ++playbackRequestId
         playbackUiState.value = PlaybackUiState(
             title = track.title,
             artist = track.artists.ifBlank { "Nexura Music" },
@@ -229,10 +231,16 @@ class MainActivity : ComponentActivity() {
         )
         lifecycleScope.launch {
             when (val stream = musicRepository.resolvePlayableUrl(track.id)) {
-                is com.nexura.music.data.MusicStreamResult.Success ->
-                    playbackController.play(stream.url, track.title, track.artists, track.artworkUrl)
-                is com.nexura.music.data.MusicStreamResult.Failure ->
-                    playbackUiState.value = playbackUiState.value.copy(isBuffering = false, error = stream.message)
+                is com.nexura.music.data.MusicStreamResult.Success -> {
+                    if (requestId == playbackRequestId) {
+                        playbackController.play(stream.url, track.title, track.artists, track.artworkUrl)
+                    }
+                }
+                is com.nexura.music.data.MusicStreamResult.Failure -> {
+                    if (requestId == playbackRequestId) {
+                        playbackUiState.value = playbackUiState.value.copy(isBuffering = false, error = stream.message)
+                    }
+                }
             }
         }
     }
