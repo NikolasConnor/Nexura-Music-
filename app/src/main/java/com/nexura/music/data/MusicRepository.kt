@@ -41,7 +41,14 @@ class MusicRepository(
         val token = tokenVault.readMusicToken()
             ?: return MusicResult.Failure("Не подключён отдельный токен Яндекс Музыки")
         return try {
-            MusicResult.Success(api.accountStatus(authorization(token)))
+            val status = api.accountStatus(authorization(token))
+            val account = status.getAsJsonObject("result")?.getAsJsonObject("account")
+            val uid = account?.get("uid")?.primitiveText() ?: account?.get("user_id")?.primitiveText()
+            if (uid.isNullOrBlank()) {
+                MusicResult.Failure("Музыкальный API ответил, но не вернул ID музыкального аккаунта. Доступ к библиотеке не подтверждён.")
+            } else {
+                MusicResult.Success(status)
+            }
         } catch (error: Exception) {
             MusicResult.Failure(musicError(error))
         }
