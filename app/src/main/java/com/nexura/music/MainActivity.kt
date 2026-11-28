@@ -32,6 +32,8 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -47,6 +49,7 @@ import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.Button
+import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Icon
@@ -73,6 +76,17 @@ private val Glass = Color(0x22FFFFFF)
 private val Muted = Color(0xFFAAAAB8)
 private val Accent = Color(0xFFFF4778)
 private val BorderGlass = Color(0x33FFFFFF)
+private val NexuraColorScheme = darkColorScheme(
+    primary = Accent,
+    onPrimary = Color.White,
+    secondary = Color(0xFFB36CFF),
+    background = Night,
+    onBackground = Color.White,
+    surface = Color(0xFF171923),
+    onSurface = Color.White,
+    surfaceVariant = Color(0xFF252331),
+    onSurfaceVariant = Muted
+)
 
 private enum class Tab(val title: String) {
     HOME("Главная"), SEARCH("Поиск"), LIBRARY("Моя музыка"), PLAYER("Плеер"), SETTINGS("Настройки")
@@ -89,7 +103,7 @@ class MainActivity : ComponentActivity() {
         tokenVault = TokenVault(applicationContext)
         musicRepository = MusicRepository(MusicServiceFactory.create(), tokenVault)
         setContent {
-            MaterialTheme {
+            MaterialTheme(colorScheme = NexuraColorScheme) {
                 var authStatus by rememberSaveable { mutableStateOf("Не подключён") }
                 LaunchedEffect(Unit) {
                     if (tokenVault.read() != null) authStatus = "Яндекс ID подключён"
@@ -239,7 +253,7 @@ private fun SearchScreen(query: String, onQuery: (String) -> Unit, onSearch: sus
     var results by rememberSaveable { mutableStateOf(emptyList<String>()) }
     var searching by rememberSaveable { mutableStateOf(false) }
     val searchScope = androidx.compose.runtime.rememberCoroutineScope()
-    Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
+    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(18.dp)) {
         Text("Поиск", color = Color.White, fontSize = 30.sp, fontWeight = FontWeight.Bold)
         Surface(color = Glass, shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth().border(1.dp, BorderGlass, RoundedCornerShape(18.dp))) {
             Row(Modifier.padding(horizontal = 16.dp, vertical = 15.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -294,7 +308,7 @@ private fun LibraryScreen(onLoad: suspend () -> MusicResult) {
     var items by rememberSaveable { mutableStateOf(emptyList<String>()) }
     var loading by rememberSaveable { mutableStateOf(false) }
     val scope = androidx.compose.runtime.rememberCoroutineScope()
-    Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
+    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(18.dp)) {
         Text("Моя музыка", color = Color.White, fontSize = 30.sp, fontWeight = FontWeight.Bold)
         Button(onClick = {
             scope.launch {
@@ -327,7 +341,7 @@ private fun LibraryScreen(onLoad: suspend () -> MusicResult) {
 
 @Composable
 private fun SettingsScreen(authStatus: String, onConnect: () -> Unit, onDisconnect: () -> Unit) {
-    Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
+    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(18.dp)) {
         Text("Настройки", color = Color.White, fontSize = 30.sp, fontWeight = FontWeight.Bold)
         GlassCard {
             Text("Аккаунт Яндекса", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
@@ -372,7 +386,7 @@ private fun MiniPlayer(onClick: () -> Unit) {
 @Composable
 private fun PlayerScreen() {
     Column(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(22.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
