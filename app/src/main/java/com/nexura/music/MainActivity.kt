@@ -596,7 +596,7 @@ private fun SettingsScreen(authStatus: String, musicTokenStatus: String, onSaveM
         GlassCard {
             Text("Аккаунт Яндекса", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
             Text(authStatus, color = if (authStatus.startsWith("Яндекс ID подключён")) Color(0xFF75D6A0) else Muted, fontSize = 13.sp)
-            Text("Вход использует OAuth Яндекс ID. Он не гарантирует доступ к каталогу Яндекс Музыки. Выход удаляет токен только с этого устройства.",
+            Text("Войди через Яндекс — после подтверждения приложение откроется автоматически. Это подключает профиль; доступ к каталогу Музыки настраивается отдельно.",
                 color = Muted, fontSize = 13.sp, lineHeight = 19.sp)
             if (authStatus.startsWith("Яндекс ID подключён")) {
                 Button(onClick = onDisconnect) { Text("Выйти на этом устройстве") }
@@ -607,7 +607,7 @@ private fun SettingsScreen(authStatus: String, musicTokenStatus: String, onSaveM
         GlassCard {
             Text("Доступ к Яндекс Музыке", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
             Text(musicTokenStatus, color = if (musicTokenStatus.contains("отвечает")) Color(0xFF75D6A0) else Muted, fontSize = 13.sp)
-            Text("Это отдельный музыкальный токен, не токен Яндекс ID. Он даёт приложению доступ к данным вашего музыкального аккаунта. Хранится локально в Android Keystore. Не отправляйте его в чат и не передавайте третьим лицам.", color = Muted, fontSize = 12.sp, lineHeight = 18.sp)
+            Text("Музыкальный доступ отличается от входа в Яндекс ID. Токен хранится только на устройстве в защищённом хранилище. Никому его не отправляй.", color = Muted, fontSize = 12.sp, lineHeight = 18.sp)
             BasicTextField(
                 value = musicTokenInput,
                 onValueChange = { musicTokenInput = it },
@@ -630,10 +630,10 @@ private fun SettingsScreen(authStatus: String, musicTokenStatus: String, onSaveM
         GlassCard {
             Text("Внешний вид", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
             Text("Liquid Glass · тёмная тема", color = Muted, fontSize = 13.sp)
-            Text("Облегчённый режим эффектов будет добавлен для слабых устройств.",
+            Text("Полупрозрачные поверхности, мягкое свечение и аккуратные блики. Библиотека и обложки сохраняются локально.",
                 color = Muted, fontSize = 13.sp, lineHeight = 19.sp)
         }
-        Text("Nexura Music 0.1.0 · Android 8.0+", color = Muted, fontSize = 12.sp)
+        Text("Nexura Music · личная сборка", color = Muted, fontSize = 12.sp)
     }
 }
 
@@ -643,8 +643,10 @@ private fun MiniPlayer(
     onClick: () -> Unit,
     onTogglePlayback: () -> Unit
 ) {
-    Surface(color = Color(0x332D243B), shape = RoundedCornerShape(18.dp),
-        modifier = Modifier.fillMaxWidth().border(1.dp, BorderGlass, RoundedCornerShape(18.dp)).clickable(onClick = onClick)) {
+    Surface(color = Color.Transparent, shape = RoundedCornerShape(18.dp),
+        modifier = Modifier.fillMaxWidth()
+            .background(Brush.linearGradient(listOf(Color(0x44FFFFFF), Color(0x1CFFFFFF), Color(0x263D315B))), RoundedCornerShape(18.dp))
+            .border(1.dp, BorderGlass, RoundedCornerShape(18.dp)).clickable(onClick = onClick)) {
         Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
             Surface(color = Color(0x553F3155), shape = RoundedCornerShape(12.dp)) {
                 if (!playbackState.artworkUrl.isNullOrBlank()) {
@@ -802,7 +804,7 @@ private fun PlayerScreen(
                 fontWeight = FontWeight.SemiBold
             )
             Text(
-                "Nexura использует только полный MP3-поток, который Яндекс вернул для вашего аккаунта. Превью и защищённые потоки не воспроизводятся.",
+                "Тексты доступны, когда Яндекс предоставляет их для выбранной композиции.",
                 color = Muted,
                 fontSize = 13.sp,
                 lineHeight = 19.sp
@@ -813,8 +815,10 @@ private fun PlayerScreen(
 
 @Composable
 private fun BottomBar(selected: Tab, onSelect: (Tab) -> Unit) {
-    Surface(color = Color(0xCC191923), shape = RoundedCornerShape(24.dp),
-        modifier = Modifier.fillMaxWidth().navigationBarsPadding().border(1.dp, BorderGlass, RoundedCornerShape(24.dp))) {
+    Surface(color = Color.Transparent, shape = RoundedCornerShape(24.dp),
+        modifier = Modifier.fillMaxWidth().navigationBarsPadding()
+            .background(Brush.linearGradient(listOf(Color(0x3DFFFFFF), Color(0x171C1C2A), Color(0x2C513B6A))), RoundedCornerShape(24.dp))
+            .border(1.dp, BorderGlass, RoundedCornerShape(24.dp))) {
         Row(Modifier.padding(vertical = 10.dp, horizontal = 4.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
             BottomItem(Tab.HOME, selected, Icons.Rounded.Home, onSelect)
             BottomItem(Tab.SEARCH, selected, Icons.Rounded.Search, onSelect)
@@ -836,15 +840,18 @@ private fun BottomItem(tab: Tab, selected: Tab, icon: androidx.compose.ui.graphi
 
 @Composable
 private fun GlassCard(content: @Composable ColumnScope.() -> Unit) {
-    Surface(color = Glass, shape = RoundedCornerShape(26.dp),
-        modifier = Modifier.fillMaxWidth().border(1.dp, BorderGlass, RoundedCornerShape(26.dp))) {
+    Surface(color = Color.Transparent, shape = RoundedCornerShape(26.dp),
+        modifier = Modifier.fillMaxWidth()
+            .background(Brush.linearGradient(listOf(Color(0x35FFFFFF), Color(0x12FFFFFF), Color(0x1F8A69B5))), RoundedCornerShape(26.dp))
+            .border(1.dp, BorderGlass, RoundedCornerShape(26.dp))) {
         Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(6.dp), content = content)
     }
 }
 
 @Composable
 private fun QuickTile(title: String, icon: androidx.compose.ui.graphics.vector.ImageVector, modifier: Modifier = Modifier, onClick: () -> Unit) {
-    Column(modifier.height(92.dp).background(Glass, RoundedCornerShape(20.dp))
+    Column(modifier.height(92.dp)
+        .background(Brush.linearGradient(listOf(Color(0x35FFFFFF), Color(0x12FFFFFF), Color(0x254A3C68))), RoundedCornerShape(20.dp))
         .border(1.dp, BorderGlass, RoundedCornerShape(20.dp)).clickable(onClick = onClick).padding(12.dp),
         verticalArrangement = Arrangement.SpaceBetween) {
         Icon(icon, contentDescription = title, tint = Color.White, modifier = Modifier.size(21.dp))
