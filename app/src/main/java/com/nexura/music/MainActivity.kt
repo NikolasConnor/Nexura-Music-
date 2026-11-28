@@ -10,6 +10,9 @@ import androidx.lifecycle.lifecycleScope
 import android.net.Uri
 import com.nexura.music.auth.YandexOAuth
 import com.nexura.music.data.TokenVault
+import com.nexura.music.data.MusicRepository
+import com.nexura.music.data.MusicServiceFactory
+import com.nexura.music.data.MusicResult
 import net.openid.appauth.AuthorizationException
 import net.openid.appauth.AuthorizationResponse
 import net.openid.appauth.AuthorizationService
@@ -44,6 +47,7 @@ import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -75,11 +79,13 @@ private enum class Tab(val title: String) {
 class MainActivity : ComponentActivity() {
     private lateinit var authorizationService: AuthorizationService
     private lateinit var tokenVault: TokenVault
+    private lateinit var musicRepository: MusicRepository
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         authorizationService = AuthorizationService(this)
         tokenVault = TokenVault(applicationContext)
+        musicRepository = MusicRepository(MusicServiceFactory.create(), tokenVault)
         setContent {
             MaterialTheme {
                 var authStatus by rememberSaveable { mutableStateOf("Не подключён") }
@@ -111,6 +117,7 @@ class MainActivity : ComponentActivity() {
                 }
                 NexuraMusicApp(
                     authStatus = authStatus,
+                    onSearch = { query -> musicRepository.search(query) },
                     onConnect = {
                         val clientId = BuildConfig.YANDEX_CLIENT_ID
                         if (clientId.isBlank()) {
@@ -132,7 +139,7 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-private fun NexuraMusicApp(authStatus: String, onConnect: () -> Unit) {
+private fun NexuraMusicApp(authStatus: String, onSearch: suspend (String) -> MusicResult, onConnect: () -> Unit) {
     var selected by rememberSaveable { mutableStateOf(Tab.HOME) }
     var query by rememberSaveable { mutableStateOf("") }
 
@@ -148,7 +155,7 @@ private fun NexuraMusicApp(authStatus: String, onConnect: () -> Unit) {
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 when (selected) {
                     Tab.HOME -> HomeScreen(onSearch = { selected = Tab.SEARCH })
-                    Tab.SEARCH -> SearchScreen(query = query, onQuery = { query = it })
+                    Tab.SEARCH -> SearchScreen(query = query, onQuery = { query = it }, onSearch = onSearch)
                     Tab.LIBRARY -> LibraryScreen()
                     Tab.SETTINGS -> SettingsScreen(authStatus = authStatus, onConnect = onConnect)
                 }
@@ -214,7 +221,11 @@ private fun HomeScreen(onSearch: () -> Unit) {
 }
 
 @Composable
-private fun SearchScreen(query: String, onQuery: (String) -> Unit) {
+private fun SearchScreen(query: String, onQuery: (String) -> Unit, onSearch: suspend (String) -> MusicResult) {
+    var searchMessage by rememberSaveable { mutableStateOf("Введите запрос и выполните поиск по каталогу.") }
+    var results by rememberSaveable { mutableStateOf(emptyList<String>()) }
+    var searching by rememberSaveable { mutableStateOf(false) }
+    val searchScope = androidx.compose.runtime.rememberCoroutineScope()
     Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
         Text("Поиск", color = Color.White, fontSize = 30.sp, fontWeight = FontWeight.Bold)
         Surface(color = Glass, shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth().border(1.dp, BorderGlass, RoundedCornerShape(18.dp))) {
@@ -232,11 +243,34 @@ private fun SearchScreen(query: String, onQuery: (String) -> Unit) {
                     })
             }
         }
+        Button(
+            onClick = {
+                searchScope.launch {
+                    searching = true
+                    searchMessage = "Ищем в каталоге Яндекс Музыки…"
+                    results = emptyList()
+                    when (val response = onSearch(query)) {
+                        is MusicResult.Success -> {
+                            results = parseTrackResults(response.payload)
+                            searchMessage = if (results.isEmpty()) "Ответ получен, но список треков не распознан. Формат API мог измениться."
+                                else "Найдено: ${results.size}"
+                        }
+                        is MusicResult.Failure -> searchMessage = response.message
+                    }
+                    searching = false
+                }
+            },
+            enabled = query.isNotBlank() && !searching
+        ) {
+            Text(if (searching) "Поиск…" else "Искать")
+        }
         GlassCard {
             Text(if (query.isBlank()) "Ищите любимую музыку" else "Запрос: $query",
                 color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
-            Text("Поиск подключится к каталогу Яндекс Музыки после проверки API и авторизации.",
-                color = Muted, fontSize = 13.sp, lineHeight = 19.sp)
+            Text(searchMessage, color = Muted, fontSize = 13.sp, lineHeight = 19.sp)
+            results.forEachIndexed { index, item ->
+                Text("${index + 1}. $item", color = Color.White, fontSize = 13.sp, lineHeight = 18.sp)
+            }
         }
     }
 }
@@ -333,5 +367,26 @@ private fun QuickTile(title: String, icon: androidx.compose.ui.graphics.vector.I
         verticalArrangement = Arrangement.SpaceBetween) {
         Icon(icon, contentDescription = title, tint = Color.White, modifier = Modifier.size(21.dp))
         Text(title, color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Medium)
+    }
+}
+
+
+private fun parseTrackResults(payload: com.google.gson.JsonObject): List<String> {
+    return try {
+        val trackResults = payload.getAsJsonObject("result")
+            ?.getAsJsonObject("tracks")
+            ?.getAsJsonArray("results")
+            ?: return emptyList()
+        trackResults.mapNotNull { element ->
+            val track = element.asJsonObject
+            val title = track.get("title")?.takeUnless { it.isJsonNull }?.asString ?: return@mapNotNull null
+            val artists = track.getAsJsonArray("artists")
+                ?.mapNotNull { artist -> artist.asJsonObject.get("name")?.takeUnless { it.isJsonNull }?.asString }
+                ?.joinToString(", ")
+                .orEmpty()
+            if (artists.isBlank()) title else "$title — $artists"
+        }.take(8)
+    } catch (_: Exception) {
+        emptyList()
     }
 }
