@@ -64,8 +64,6 @@ class MusicRepository(
         val token = tokenVault.readMusicToken()
             ?: return MusicResult.Failure("Подключите отдельный токен Яндекс Музыки в настройках")
         cache.read("liked_tracks", 10 * 60 * 1000L)?.let { return MusicResult.Success(it) }
-        cache.read("playlists", 30 * 60 * 1000L)?.let { return MusicResult.Success(it) }
-        cache.read("playlist_tracks_$kind", 30 * 60 * 1000L)?.let { return MusicResult.Success(it) }
         val auth = authorization(token)
         return try {
             val account = api.accountStatus(auth)
@@ -147,6 +145,7 @@ class MusicRepository(
     suspend fun playlists(): MusicResult {
         val token = tokenVault.readMusicToken()
             ?: return MusicResult.Failure("Подключите отдельный токен Яндекс Музыки в настройках")
+        cache.read("playlists", 30 * 60 * 1000L)?.let { return MusicResult.Success(it) }
         val auth = authorization(token)
         return try {
             val account = api.accountStatus(auth)
@@ -166,6 +165,7 @@ class MusicRepository(
         if (kind.isBlank()) return MusicResult.Failure("Не указан идентификатор плейлиста")
         val token = tokenVault.readMusicToken()
             ?: return MusicResult.Failure("Подключите отдельный токен Яндекс Музыки в настройках")
+        cache.read("playlist_tracks_$kind", 30 * 60 * 1000L)?.let { return MusicResult.Success(it) }
         val auth = authorization(token)
         return try {
             val account = api.accountStatus(auth)
