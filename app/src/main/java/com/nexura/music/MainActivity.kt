@@ -167,6 +167,8 @@ class MainActivity : ComponentActivity() {
                     },
                     onSearch = { query -> musicRepository.search(query) },
                     onLoadLibrary = { musicRepository.likedTracks() },
+                    onLoadPlaylists = { musicRepository.playlists() },
+                    onLoadPlaylistTracks = { kind -> musicRepository.playlistTracks(kind) },
                     onDisconnect = {
                         lifecycleScope.launch {
                             tokenVault.clear()
@@ -203,7 +205,7 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-private fun NexuraMusicApp(authStatus: String, musicTokenStatus: String, onSaveMusicToken: (String) -> Unit, onRemoveMusicToken: () -> Unit, onSearch: suspend (String) -> MusicResult, onLoadLibrary: suspend () -> MusicResult, onDisconnect: () -> Unit, onConnect: () -> Unit) {
+private fun NexuraMusicApp(authStatus: String, musicTokenStatus: String, onSaveMusicToken: (String) -> Unit, onRemoveMusicToken: () -> Unit, onSearch: suspend (String) -> MusicResult, onLoadLibrary: suspend () -> MusicResult, onLoadPlaylists: suspend () -> MusicResult, onLoadPlaylistTracks: suspend (String) -> MusicResult, onDisconnect: () -> Unit, onConnect: () -> Unit) {
     var selected by rememberSaveable { mutableStateOf(Tab.HOME) }
     var query by rememberSaveable { mutableStateOf("") }
 
@@ -220,7 +222,7 @@ private fun NexuraMusicApp(authStatus: String, musicTokenStatus: String, onSaveM
                 when (selected) {
                     Tab.HOME -> HomeScreen(onSearch = { selected = Tab.SEARCH }, onLibrary = { selected = Tab.LIBRARY })
                     Tab.SEARCH -> SearchScreen(query = query, onQuery = { query = it }, onSearch = onSearch)
-                    Tab.LIBRARY -> LibraryScreen(onLoad = onLoadLibrary)
+                    Tab.LIBRARY -> LibraryScreen(onLoad = onLoadLibrary, onLoadPlaylists = onLoadPlaylists, onLoadPlaylistTracks = onLoadPlaylistTracks)
                     Tab.PLAYER -> PlayerScreen()
                     Tab.SETTINGS -> SettingsScreen(authStatus = authStatus, musicTokenStatus = musicTokenStatus, onSaveMusicToken = onSaveMusicToken, onRemoveMusicToken = onRemoveMusicToken, onConnect = onConnect, onDisconnect = onDisconnect)
                 }
@@ -341,12 +343,21 @@ private fun SearchScreen(query: String, onQuery: (String) -> Unit, onSearch: sus
 }
 
 @Composable
-private fun LibraryScreen(onLoad: suspend () -> MusicResult) {
-    var message by rememberSaveable { mutableStateOf("Здесь будет избранное из вашего аккаунта Яндекс Музыки.") }
+private fun LibraryScreen(
+    onLoad: suspend () -> MusicResult,
+    onLoadPlaylists: suspend () -> MusicResult,
+    onLoadPlaylistTracks: suspend (String) -> MusicResult
+) {
+    var message by rememberSaveable { mutableStateOf("Загружаем избранное…") }
     var items by rememberSaveable { mutableStateOf(emptyList<String>()) }
     var loading by rememberSaveable { mutableStateOf(false) }
+    var playlistMessage by rememberSaveable { mutableStateOf("Загружаем плейлисты…") }
+    var playlists by rememberSaveable { mutableStateOf(emptyList<String>()) }
+    var selectedPlaylist by rememberSaveable { mutableStateOf("") }
+    var playlistTracks by rememberSaveable { mutableStateOf(emptyList<String>()) }
     val scope = androidx.compose.runtime.rememberCoroutineScope()
-    LaunchedEffect(Unit) {
+
+    suspend fun refreshLibrary() {
         loading = true
         message = "Загружаем избранное…"
         when (val response = onLoad()) {
@@ -357,33 +368,65 @@ private fun LibraryScreen(onLoad: suspend () -> MusicResult) {
             }
             is MusicResult.Failure -> message = response.message
         }
+        playlistMessage = "Загружаем плейлисты…"
+        when (val response = onLoadPlaylists()) {
+            is MusicResult.Success -> {
+                playlists = parsePlaylistResults(response.payload)
+                playlistMessage = if (playlists.isEmpty()) "Плейлисты не найдены."
+                    else "Плейлистов: ${playlists.size}"
+            }
+            is MusicResult.Failure -> playlistMessage = response.message
+        }
         loading = false
     }
+
+    LaunchedEffect(Unit) { refreshLibrary() }
+
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(18.dp)) {
         Text("Моя музыка", color = Color.White, fontSize = 30.sp, fontWeight = FontWeight.Bold)
-        Button(onClick = {
-            scope.launch {
-                loading = true
-                message = "Загружаем избранное…"
-                items = emptyList()
-                when (val response = onLoad()) {
-                    is MusicResult.Success -> {
-                        items = parseTrackResults(response.payload)
-                        message = if (items.isEmpty()) "В избранном пока нет треков."
-                            else "Треки в избранном: ${items.size}"
-                    }
-                    is MusicResult.Failure -> message = response.message
-                }
-                loading = false
-            }
-        }, enabled = !loading) {
-            Text(if (loading) "Загрузка…" else "Загрузить избранное")
+        Button(onClick = { scope.launch { refreshLibrary() } }, enabled = !loading) {
+            Text(if (loading) "Обновляем…" else "Обновить библиотеку")
         }
         GlassCard {
-            Icon(Icons.Rounded.LibraryMusic, contentDescription = null, tint = Accent, modifier = Modifier.size(28.dp))
+            Icon(Icons.Rounded.Favorite, contentDescription = null, tint = Accent, modifier = Modifier.size(28.dp))
             Text("Избранные треки", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
             Text(message, color = Muted, fontSize = 13.sp, lineHeight = 19.sp)
             items.forEachIndexed { index, item ->
+                Text("${index + 1}. $item", color = Color.White, fontSize = 13.sp, lineHeight = 18.sp)
+            }
+        }
+        GlassCard {
+            Icon(Icons.Rounded.LibraryMusic, contentDescription = null, tint = Accent, modifier = Modifier.size(28.dp))
+            Text("Плейлисты", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+            Text(playlistMessage, color = Muted, fontSize = 13.sp, lineHeight = 19.sp)
+            playlists.forEach { entry ->
+                val parts = entry.split("|", limit = 2)
+                val kind = parts.getOrNull(0).orEmpty()
+                val title = parts.getOrNull(1).orEmpty()
+                Text(
+                    "♫  $title",
+                    color = if (selectedPlaylist == kind) Accent else Color.White,
+                    fontSize = 14.sp,
+                    modifier = Modifier.fillMaxWidth().clickable {
+                        if (kind.isNotBlank()) {
+                            scope.launch {
+                                selectedPlaylist = kind
+                                playlistTracks = emptyList()
+                                playlistMessage = "Загружаем «$title»…"
+                                when (val response = onLoadPlaylistTracks(kind)) {
+                                    is MusicResult.Success -> {
+                                        playlistTracks = parseTrackResults(response.payload)
+                                        playlistMessage = if (playlistTracks.isEmpty()) "В этом плейлисте пока нет доступных треков."
+                                            else "Треков в «$title»: ${playlistTracks.size}"
+                                    }
+                                    is MusicResult.Failure -> playlistMessage = response.message
+                                }
+                            }
+                        }
+                    }.padding(vertical = 7.dp)
+                )
+            }
+            playlistTracks.forEachIndexed { index, item ->
                 Text("${index + 1}. $item", color = Color.White, fontSize = 13.sp, lineHeight = 18.sp)
             }
         }
@@ -547,6 +590,28 @@ private fun QuickTile(title: String, icon: androidx.compose.ui.graphics.vector.I
     }
 }
 
+
+private fun parsePlaylistResults(payload: com.google.gson.JsonObject): List<String> {
+    return try {
+        val result = payload.get("result")?.takeUnless { it.isJsonNull } ?: return emptyList()
+        val entries = when {
+            result.isJsonArray -> result.asJsonArray
+            result.isJsonObject -> result.asJsonObject.getAsJsonArray("playlists")
+                ?: result.asJsonObject.getAsJsonArray("results")
+                ?: return emptyList()
+            else -> return emptyList()
+        }
+        entries.mapNotNull { element ->
+            if (!element.isJsonObject) return@mapNotNull null
+            val playlist = element.asJsonObject
+            val kind = playlist.get("kind")?.takeUnless { it.isJsonNull }?.asString ?: return@mapNotNull null
+            val title = playlist.get("title")?.takeUnless { it.isJsonNull }?.asString ?: "Плейлист"
+            "$kind|$title"
+        }
+    } catch (_: Exception) {
+        emptyList()
+    }
+}
 
 private fun parseTrackResults(payload: com.google.gson.JsonObject): List<String> {
     return try {
