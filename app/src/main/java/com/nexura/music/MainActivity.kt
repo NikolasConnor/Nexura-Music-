@@ -166,7 +166,7 @@ private fun NexuraMusicApp(authStatus: String, onSearch: suspend (String) -> Mus
                 when (selected) {
                     Tab.HOME -> HomeScreen(onSearch = { selected = Tab.SEARCH })
                     Tab.SEARCH -> SearchScreen(query = query, onQuery = { query = it }, onSearch = onSearch)
-                    Tab.LIBRARY -> LibraryScreen()
+                    Tab.LIBRARY -> LibraryScreen(onLoad = { musicRepository.likedTracks() })
                     Tab.SETTINGS -> SettingsScreen(authStatus = authStatus, onConnect = onConnect, onDisconnect = onDisconnect)
                 }
             }
@@ -286,14 +286,38 @@ private fun SearchScreen(query: String, onQuery: (String) -> Unit, onSearch: sus
 }
 
 @Composable
-private fun LibraryScreen() {
+private fun LibraryScreen(onLoad: suspend () -> MusicResult) {
+    var message by rememberSaveable { mutableStateOf("Здесь будет избранное из вашего аккаунта Яндекс Музыки.") }
+    var items by rememberSaveable { mutableStateOf(emptyList<String>()) }
+    var loading by rememberSaveable { mutableStateOf(false) }
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
     Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
         Text("Моя музыка", color = Color.White, fontSize = 30.sp, fontWeight = FontWeight.Bold)
+        Button(onClick = {
+            scope.launch {
+                loading = true
+                message = "Загружаем избранное…"
+                items = emptyList()
+                when (val response = onLoad()) {
+                    is MusicResult.Success -> {
+                        items = parseTrackResults(response.payload)
+                        message = if (items.isEmpty()) "Ответ API получен, но список избранного пуст или формат изменился."
+                            else "Треки в избранном: ${items.size}"
+                    }
+                    is MusicResult.Failure -> message = response.message
+                }
+                loading = false
+            }
+        }, enabled = !loading) {
+            Text(if (loading) "Загрузка…" else "Загрузить избранное")
+        }
         GlassCard {
             Icon(Icons.Rounded.LibraryMusic, contentDescription = null, tint = Accent, modifier = Modifier.size(28.dp))
-            Text("Ваша коллекция появится здесь", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
-            Text("Избранные треки, плейлисты, альбомы и исполнители будут синхронизироваться с аккаунтом Яндекс Музыки.",
-                color = Muted, fontSize = 13.sp, lineHeight = 19.sp)
+            Text("Избранные треки", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+            Text(message, color = Muted, fontSize = 13.sp, lineHeight = 19.sp)
+            items.forEachIndexed { index, item ->
+                Text("${index + 1}. $item", color = Color.White, fontSize = 13.sp, lineHeight = 18.sp)
+            }
         }
     }
 }
@@ -385,12 +409,13 @@ private fun QuickTile(title: String, icon: androidx.compose.ui.graphics.vector.I
 
 private fun parseTrackResults(payload: com.google.gson.JsonObject): List<String> {
     return try {
-        val trackResults = payload.getAsJsonObject("result")
-            ?.getAsJsonObject("tracks")
-            ?.getAsJsonArray("results")
+        val result = payload.getAsJsonObject("result")
+        val trackResults = result?.getAsJsonObject("tracks")?.getAsJsonArray("results")
+            ?: result?.getAsJsonObject("library")?.getAsJsonArray("tracks")
             ?: return emptyList()
         trackResults.mapNotNull { element ->
-            val track = element.asJsonObject
+            val entry = element.asJsonObject
+            val track = entry.get("track")?.takeUnless { it.isJsonNull }?.asJsonObject ?: entry
             val title = track.get("title")?.takeUnless { it.isJsonNull }?.asString ?: return@mapNotNull null
             val artists = track.getAsJsonArray("artists")
                 ?.mapNotNull { artist -> artist.asJsonObject.get("name")?.takeUnless { it.isJsonNull }?.asString }
