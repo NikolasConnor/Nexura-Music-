@@ -15,7 +15,7 @@ data class MusicTrack(
             if (cover.startsWith("https://") || cover.startsWith("http://")) cover
             else "https://${cover.replace("%%", "400x400")}"
         }
-
+}
 
 /** Defensive parsing for the community-observed Yandex Music JSON shapes. */
 object MusicJsonParser {
