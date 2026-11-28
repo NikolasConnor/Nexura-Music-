@@ -42,7 +42,7 @@ class MusicRepository(
             ?: return MusicResult.Failure("Не подключён отдельный токен Яндекс Музыки")
         return try {
             val status = api.accountStatus(authorization(token))
-            val account = status.getAsJsonObject("result")?.getAsJsonObject("account")
+            val account = status.asObjectOrNull()?.getAsJsonObject("result")?.getAsJsonObject("account")
             val uid = account?.get("uid")?.primitiveText() ?: account?.get("user_id")?.primitiveText()
             if (uid.isNullOrBlank()) {
                 MusicResult.Failure("Музыкальный API ответил, но не вернул ID музыкального аккаунта. Доступ к библиотеке не подтверждён.")
@@ -65,7 +65,7 @@ class MusicRepository(
         val auth = authorization(token)
         return try {
             val account = api.accountStatus(auth)
-            val accountObject = account.getAsJsonObject("result")?.getAsJsonObject("account")
+            val accountObject = account.asObjectOrNull()?.getAsJsonObject("result")?.getAsJsonObject("account")
             val userId = accountObject?.get("uid")?.primitiveText()
                 ?: accountObject?.get("user_id")?.primitiveText()
                 ?: return MusicResult.Failure("Музыкальный API не вернул ID аккаунта. Проверьте токен.")
@@ -123,7 +123,7 @@ class MusicRepository(
         val auth = authorization(token)
         return try {
             val account = api.accountStatus(auth)
-            val accountObject = account.getAsJsonObject("result")?.getAsJsonObject("account")
+            val accountObject = account.asObjectOrNull()?.getAsJsonObject("result")?.getAsJsonObject("account")
             val userId = accountObject?.get("uid")?.primitiveText()
                 ?: accountObject?.get("user_id")?.primitiveText()
                 ?: return MusicResult.Failure("Музыкальный API не вернул ID аккаунта.")
@@ -141,7 +141,7 @@ class MusicRepository(
         val auth = authorization(token)
         return try {
             val account = api.accountStatus(auth)
-            val accountObject = account.getAsJsonObject("result")?.getAsJsonObject("account")
+            val accountObject = account.asObjectOrNull()?.getAsJsonObject("result")?.getAsJsonObject("account")
             val userId = accountObject?.get("uid")?.primitiveText()
                 ?: accountObject?.get("user_id")?.primitiveText()
                 ?: return MusicResult.Failure("Музыкальный API не вернул ID аккаунта.")
@@ -158,7 +158,7 @@ class MusicRepository(
         val auth = authorization(token)
         return try {
             val account = api.accountStatus(auth)
-            val accountObject = account.getAsJsonObject("result")?.getAsJsonObject("account")
+            val accountObject = account.asObjectOrNull()?.getAsJsonObject("result")?.getAsJsonObject("account")
             val userId = accountObject?.get("uid")?.primitiveText()
                 ?: accountObject?.get("user_id")?.primitiveText()
                 ?: return MusicResult.Failure("Музыкальный API не вернул ID аккаунта.")
@@ -256,6 +256,9 @@ class MusicRepository(
         }
     }
 
+    private fun JsonElement.asObjectOrNull(): JsonObject? =
+        takeIf { it.isJsonObject }?.asJsonObject
+
     private fun authorization(token: String) = "OAuth $token"
 
     private fun com.google.gson.JsonElement.primitiveText(): String? =
@@ -295,6 +298,8 @@ class MusicRepository(
             else -> "Ошибка API Яндекс Музыки: HTTP ${error.code()}."
         }
         is IOException -> "Нет соединения с API Яндекс Музыки. Проверьте интернет."
+        is com.google.gson.JsonSyntaxException ->
+            "Яндекс вернул ответ в неожиданном формате (JSON). Обновите экран и попробуйте снова."
         else -> "Не удалось связаться с API Яндекс Музыки: ${error.javaClass.simpleName}."
     }
 }
