@@ -19,6 +19,11 @@ sealed interface MusicStreamResult {
     data class Failure(val message: String) : MusicStreamResult
 }
 
+sealed interface MusicLyricsResult {
+    data class Success(val lines: List<LyricLine>) : MusicLyricsResult
+    data class Failure(val message: String) : MusicLyricsResult
+}
+
 class MusicRepository(
     private val api: YandexMusicApi,
     private val identityApi: YandexIdentityApi,
@@ -192,6 +197,43 @@ class MusicRepository(
             MusicResult.Success(payload)
         } catch (error: Exception) {
             MusicResult.Failure(musicError(error))
+        }
+    }
+
+    suspend fun lyrics(trackId: String): MusicLyricsResult {
+        if (trackId.isBlank()) return MusicLyricsResult.Failure("Сначала выберите трек")
+        val token = tokenVault.readMusicToken()
+            ?: return MusicLyricsResult.Failure("Подключите музыкальный аккаунт в настройках")
+        val cacheKey = "lyrics_$trackId"
+        cache.read(cacheKey, 7L * 24L * 60L * 60L * 1000L)?.get("text")
+            ?.takeIf { it.isJsonPrimitive }?.asString
+            ?.let { return MusicLyricsResult.Success(LyricsParser.parse(it)) }
+        return try {
+            val response = api.trackLyrics(authorization(token), trackId)
+            val result = response.get("result")?.takeIf { it.isJsonObject }?.asJsonObject ?: response
+            val inlineText = result.get("text")?.takeIf { it.isJsonPrimitive }?.asString
+            val rawText = if (!inlineText.isNullOrBlank()) {
+                inlineText
+            } else {
+                val url = result.get("downloadUrl")?.takeIf { it.isJsonPrimitive }?.asString
+                    ?: return MusicLyricsResult.Failure("Для этого трека текст песни недоступен.")
+                val uri = android.net.Uri.parse(url)
+                val host = uri.host.orEmpty()
+                if (uri.scheme != "https" || !(host == "yandex.net" || host.endsWith(".yandex.net") ||
+                            host == "yandex.ru" || host.endsWith(".yandex.ru"))) {
+                    return MusicLyricsResult.Failure("Яндекс вернул небезопасную ссылку на текст песни.")
+                }
+                api.lyricsText(url).use { it.string() }
+            }
+            if (rawText.isBlank()) return MusicLyricsResult.Failure("Текст песни пуст.")
+            cache.write(cacheKey, JsonObject().apply { addProperty("text", rawText) })
+            val lines = LyricsParser.parse(rawText)
+            if (lines.isEmpty()) MusicLyricsResult.Failure("Не удалось разобрать текст песни.")
+            else MusicLyricsResult.Success(lines)
+        } catch (error: Exception) {
+            if (error is HttpException && error.code() == 404) {
+                MusicLyricsResult.Failure("Для этого трека текст песни не найден.")
+            } else MusicLyricsResult.Failure(musicError(error))
         }
     }
 
