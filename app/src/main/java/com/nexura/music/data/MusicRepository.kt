@@ -43,6 +43,10 @@ class MusicRepository(
         }
     }
 
+    suspend fun refreshLibraryCache() {
+        cache.clearLibrary()
+    }
+
     suspend fun verifyMusicAccess(): MusicResult {
         val token = tokenVault.readMusicToken()
             ?: return MusicResult.Failure("Не подключён отдельный токен Яндекс Музыки")
