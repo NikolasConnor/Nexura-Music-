@@ -4,6 +4,7 @@ import com.google.gson.JsonObject
 import retrofit2.http.GET
 import retrofit2.http.Header
 import retrofit2.http.Query
+import retrofit2.http.Path
 
 /**
  * Community-observed API contract. Yandex Music's full catalog API is undocumented
@@ -17,6 +18,17 @@ interface YandexMusicApi {
         @Query("type") type: String = "all",
         @Query("page") page: Int = 0,
         @Query("nocorrect") noCorrect: Boolean = false
+    ): JsonObject
+
+    @GET("account/status")
+    suspend fun accountStatus(
+        @Header("Authorization") authorization: String
+    ): JsonObject
+
+    @GET("users/{userId}/likes/tracks")
+    suspend fun likedTracks(
+        @Header("Authorization") authorization: String,
+        @Path("userId") userId: String
     ): JsonObject
 
     companion object { const val BASE_URL = "https://api.music.yandex.net/" }
