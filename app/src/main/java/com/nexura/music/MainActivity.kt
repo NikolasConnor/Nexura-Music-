@@ -59,6 +59,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -192,6 +193,7 @@ class MainActivity : ComponentActivity() {
                     onTogglePlayback = { playbackController.togglePlayback() },
                     onSkipNext = { playNextQueueTrack() },
                     onSkipPrevious = { playPreviousQueueTrack() },
+                    onSeekTo = { positionMs -> playbackController.seekTo(positionMs) },
                     onDisconnect = {
                         lifecycleScope.launch {
                             tokenVault.clear()
@@ -267,7 +269,7 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-private fun NexuraMusicApp(authStatus: String, musicTokenStatus: String, onSaveMusicToken: (String) -> Unit, onRemoveMusicToken: () -> Unit, onSearch: suspend (String) -> MusicResult, onLoadLibrary: suspend () -> MusicResult, onLoadPlaylists: suspend () -> MusicResult, onLoadPlaylistTracks: suspend (String) -> MusicResult, playbackState: PlaybackUiState, onPlayTrack: (List<MusicTrack>, Int) -> Unit, onTogglePlayback: () -> Unit, onSkipNext: () -> Unit, onSkipPrevious: () -> Unit, onDisconnect: () -> Unit, onConnect: () -> Unit) {
+private fun NexuraMusicApp(authStatus: String, musicTokenStatus: String, onSaveMusicToken: (String) -> Unit, onRemoveMusicToken: () -> Unit, onSearch: suspend (String) -> MusicResult, onLoadLibrary: suspend () -> MusicResult, onLoadPlaylists: suspend () -> MusicResult, onLoadPlaylistTracks: suspend (String) -> MusicResult, playbackState: PlaybackUiState, onPlayTrack: (List<MusicTrack>, Int) -> Unit, onTogglePlayback: () -> Unit, onSkipNext: () -> Unit, onSkipPrevious: () -> Unit, onSeekTo: (Long) -> Unit, onDisconnect: () -> Unit, onConnect: () -> Unit) {
     var selected by rememberSaveable { mutableStateOf(Tab.HOME) }
     var query by rememberSaveable { mutableStateOf("") }
 
@@ -285,7 +287,7 @@ private fun NexuraMusicApp(authStatus: String, musicTokenStatus: String, onSaveM
                     Tab.HOME -> HomeScreen(onSearch = { selected = Tab.SEARCH }, onLibrary = { selected = Tab.LIBRARY })
                     Tab.SEARCH -> SearchScreen(query = query, onQuery = { query = it }, onSearch = onSearch, onPlayTrack = onPlayTrack)
                     Tab.LIBRARY -> LibraryScreen(onLoad = onLoadLibrary, onLoadPlaylists = onLoadPlaylists, onLoadPlaylistTracks = onLoadPlaylistTracks, onPlayTrack = onPlayTrack)
-                    Tab.PLAYER -> PlayerScreen(playbackState, onTogglePlayback, onSkipPrevious, onSkipNext)
+                    Tab.PLAYER -> PlayerScreen(playbackState, onTogglePlayback, onSkipPrevious, onSkipNext, onSeekTo)
                     Tab.SETTINGS -> SettingsScreen(authStatus = authStatus, musicTokenStatus = musicTokenStatus, onSaveMusicToken = onSaveMusicToken, onRemoveMusicToken = onRemoveMusicToken, onConnect = onConnect, onDisconnect = onDisconnect)
                 }
             }
@@ -626,7 +628,8 @@ private fun PlayerScreen(
     playbackState: PlaybackUiState,
     onTogglePlayback: () -> Unit,
     onSkipPrevious: () -> Unit,
-    onSkipNext: () -> Unit
+    onSkipNext: () -> Unit,
+    onSeekTo: (Long) -> Unit
 ) {
     Column(
         modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
@@ -657,12 +660,21 @@ private fun PlayerScreen(
                 Text(playbackState.error, color = Accent, fontSize = 12.sp)
             }
         }
-        LinearProgressIndicator(
-            progress = { if (playbackState.isBuffering) 0.35f else 0f },
-            modifier = Modifier.fillMaxWidth(),
-            color = Accent,
-            trackColor = Color(0x33FFFFFF)
+        Slider(
+            value = if (playbackState.durationMs > 0L)
+                (playbackState.currentPositionMs.toFloat() / playbackState.durationMs.toFloat()).coerceIn(0f, 1f)
+            else 0f,
+            onValueChange = { fraction ->
+                if (playbackState.durationMs > 0L) {
+                    onSeekTo((fraction * playbackState.durationMs).toLong())
+                }
+            },
+            enabled = playbackState.durationMs > 0L
         )
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text(formatTime(playbackState.currentPositionMs), color = Muted, fontSize = 11.sp)
+            Text(formatTime(playbackState.durationMs), color = Muted, fontSize = 11.sp)
+        }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onSkipPrevious) {
                 Icon(Icons.Rounded.SkipPrevious, contentDescription = "Предыдущий трек", tint = Color.White, modifier = Modifier.size(32.dp))
@@ -739,6 +751,13 @@ private fun QuickTile(title: String, icon: androidx.compose.ui.graphics.vector.I
     }
 }
 
+
+private fun formatTime(milliseconds: Long): String {
+    val totalSeconds = (milliseconds / 1000L).coerceAtLeast(0L)
+    val minutes = totalSeconds / 60L
+    val seconds = totalSeconds % 60L
+    return "%d:%02d".format(minutes, seconds)
+}
 
 private fun parsePlaylistResults(payload: com.google.gson.JsonObject): List<String> =
     MusicJsonParser.playlists(payload).map { (kind, title) -> "$kind|$title" }
