@@ -3,7 +3,10 @@ package com.nexura.music.playback
 import android.content.ComponentName
 import android.content.Context
 import android.net.Uri
+import android.os.Handler
+import android.os.Looper
 import androidx.core.content.ContextCompat
+import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.PlaybackException
@@ -18,6 +21,8 @@ data class PlaybackUiState(
     val isPlaying: Boolean = false,
     val isBuffering: Boolean = false,
     val artworkUrl: String? = null,
+    val currentPositionMs: Long = 0L,
+    val durationMs: Long = 0L,
     val error: String? = null
 )
 
@@ -34,12 +39,26 @@ class PlaybackController(
     )
     private val controllerFuture = MediaController.Builder(appContext, sessionToken).buildAsync()
     private var controller: MediaController? = null
+    private val progressHandler = Handler(Looper.getMainLooper())
+    private val progressRunnable = object : Runnable {
+        override fun run() {
+            publish()
+            if (controller?.isPlaying == true) progressHandler.postDelayed(this, 500L)
+        }
+    }
 
     private val listener = object : Player.Listener {
-        override fun onIsPlayingChanged(isPlaying: Boolean) = publish()
+        override fun onIsPlayingChanged(isPlaying: Boolean) {
+            progressHandler.removeCallbacks(progressRunnable)
+            publish()
+            if (isPlaying) progressHandler.postDelayed(progressRunnable, 500L)
+        }
         override fun onPlaybackStateChanged(playbackState: Int) {
             publish()
-            if (playbackState == Player.STATE_ENDED) onTrackEnded()
+            if (playbackState == Player.STATE_ENDED) {
+                progressHandler.removeCallbacks(progressRunnable)
+                onTrackEnded()
+            }
         }
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) = publish()
         override fun onPlayerError(error: PlaybackException) {
@@ -96,7 +115,13 @@ class PlaybackController(
         controller?.seekToPreviousMediaItem()
     }
 
+    fun seekTo(positionMs: Long) {
+        controller?.seekTo(positionMs.coerceAtLeast(0L))
+        publish()
+    }
+
     fun release() {
+        progressHandler.removeCallbacks(progressRunnable)
         controller?.removeListener(listener)
         controller = null
         MediaController.releaseFuture(controllerFuture)
@@ -113,6 +138,8 @@ class PlaybackController(
             isPlaying = player?.isPlaying == true,
             isBuffering = player?.playbackState == Player.STATE_BUFFERING,
             artworkUrl = metadata?.artworkUri?.toString(),
+            currentPositionMs = player?.currentPosition?.coerceAtLeast(0L) ?: 0L,
+            durationMs = player?.duration?.takeIf { it != C.TIME_UNSET && it > 0L } ?: 0L,
             error = null
         )
     }
