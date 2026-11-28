@@ -102,6 +102,18 @@ class MainActivity : ComponentActivity() {
         setContent {
             MaterialTheme(colorScheme = NexuraColorScheme) {
                 var authStatus by rememberSaveable { mutableStateOf("Не подключён") }
+                var musicTokenStatus by rememberSaveable { mutableStateOf("Музыкальный доступ не подключён") }
+                LaunchedEffect(Unit) {
+                    if (tokenVault.readMusicToken() == null) {
+                        musicTokenStatus = "Музыкальный токен не добавлен"
+                    } else {
+                        musicTokenStatus = "Музыкальный токен сохранён · проверяем…"
+                        musicTokenStatus = when (val result = musicRepository.verifyMusicAccess()) {
+                            is MusicResult.Success -> "Музыкальный API отвечает · доступ проверен"
+                            is MusicResult.Failure -> result.message
+                        }
+                    }
+                }
                 LaunchedEffect(Unit) {
                     if (tokenVault.read() != null) {
                         authStatus = "Яндекс ID подключён · проверяем доступ к музыке…"
@@ -131,6 +143,27 @@ class MainActivity : ComponentActivity() {
                 }
                 NexuraMusicApp(
                     authStatus = authStatus,
+                    musicTokenStatus = musicTokenStatus,
+                    onSaveMusicToken = { rawToken ->
+                        lifecycleScope.launch {
+                            try {
+                                tokenVault.saveMusicToken(rawToken.trim())
+                                musicTokenStatus = "Токен сохранён · проверяем доступ…"
+                                musicTokenStatus = when (val result = musicRepository.verifyMusicAccess()) {
+                                    is MusicResult.Success -> "Музыкальный API отвечает · доступ проверен"
+                                    is MusicResult.Failure -> result.message
+                                }
+                            } catch (_: Exception) {
+                                musicTokenStatus = "Не удалось безопасно сохранить музыкальный токен"
+                            }
+                        }
+                    },
+                    onRemoveMusicToken = {
+                        lifecycleScope.launch {
+                            tokenVault.clearMusicToken()
+                            musicTokenStatus = "Музыкальный токен удалён с устройства"
+                        }
+                    },
                     onSearch = { query -> musicRepository.search(query) },
                     onLoadLibrary = { musicRepository.likedTracks() },
                     onDisconnect = {
@@ -169,7 +202,7 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-private fun NexuraMusicApp(authStatus: String, onSearch: suspend (String) -> MusicResult, onLoadLibrary: suspend () -> MusicResult, onDisconnect: () -> Unit, onConnect: () -> Unit) {
+private fun NexuraMusicApp(authStatus: String, musicTokenStatus: String, onSaveMusicToken: (String) -> Unit, onRemoveMusicToken: () -> Unit, onSearch: suspend (String) -> MusicResult, onLoadLibrary: suspend () -> MusicResult, onDisconnect: () -> Unit, onConnect: () -> Unit) {
     var selected by rememberSaveable { mutableStateOf(Tab.HOME) }
     var query by rememberSaveable { mutableStateOf("") }
 
@@ -188,7 +221,7 @@ private fun NexuraMusicApp(authStatus: String, onSearch: suspend (String) -> Mus
                     Tab.SEARCH -> SearchScreen(query = query, onQuery = { query = it }, onSearch = onSearch)
                     Tab.LIBRARY -> LibraryScreen(onLoad = onLoadLibrary)
                     Tab.PLAYER -> PlayerScreen()
-                    Tab.SETTINGS -> SettingsScreen(authStatus = authStatus, onConnect = onConnect, onDisconnect = onDisconnect)
+                    Tab.SETTINGS -> SettingsScreen(authStatus = authStatus, musicTokenStatus = musicTokenStatus, onSaveMusicToken = onSaveMusicToken, onRemoveMusicToken = onRemoveMusicToken, onConnect = onConnect, onDisconnect = onDisconnect)
                 }
             }
             MiniPlayer(onClick = { selected = Tab.PLAYER })
@@ -344,7 +377,8 @@ private fun LibraryScreen(onLoad: suspend () -> MusicResult) {
 }
 
 @Composable
-private fun SettingsScreen(authStatus: String, onConnect: () -> Unit, onDisconnect: () -> Unit) {
+private fun SettingsScreen(authStatus: String, musicTokenStatus: String, onSaveMusicToken: (String) -> Unit, onRemoveMusicToken: () -> Unit, onConnect: () -> Unit, onDisconnect: () -> Unit) {
+    var musicTokenInput by rememberSaveable { mutableStateOf("") }
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(18.dp)) {
         Text("Настройки", color = Color.White, fontSize = 30.sp, fontWeight = FontWeight.Bold)
         GlassCard {
@@ -357,6 +391,28 @@ private fun SettingsScreen(authStatus: String, onConnect: () -> Unit, onDisconne
             } else {
                 Button(onClick = onConnect) { Text("Подключить Яндекс ID") }
             }
+        }
+        GlassCard {
+            Text("Доступ к Яндекс Музыке", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+            Text(musicTokenStatus, color = if (musicTokenStatus.contains("отвечает")) Color(0xFF75D6A0) else Muted, fontSize = 13.sp)
+            Text("Это отдельный музыкальный токен, не токен Яндекс ID. Он даёт приложению доступ к данным вашего музыкального аккаунта. Хранится локально в Android Keystore. Не отправляйте его в чат и не передавайте третьим лицам.", color = Muted, fontSize = 12.sp, lineHeight = 18.sp)
+            BasicTextField(
+                value = musicTokenInput,
+                onValueChange = { musicTokenInput = it },
+                singleLine = true,
+                textStyle = androidx.compose.ui.text.TextStyle(color = Color.White, fontSize = 13.sp),
+                cursorBrush = Brush.linearGradient(listOf(Accent, Color.White)),
+                decorationBox = { inner ->
+                    Box(Modifier.fillMaxWidth().background(Color(0x33101018), RoundedCornerShape(12.dp)).padding(12.dp)) {
+                        if (musicTokenInput.isEmpty()) Text("Вставьте токен Яндекс Музыки", color = Muted, fontSize = 13.sp)
+                        inner()
+                    }
+                }
+            )
+            Button(onClick = { if (musicTokenInput.isNotBlank()) { onSaveMusicToken(musicTokenInput); musicTokenInput = "" } }, enabled = musicTokenInput.isNotBlank()) {
+                Text("Сохранить и проверить")
+            }
+            Button(onClick = onRemoveMusicToken) { Text("Удалить музыкальный токен") }
         }
         GlassCard {
             Text("Внешний вид", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
