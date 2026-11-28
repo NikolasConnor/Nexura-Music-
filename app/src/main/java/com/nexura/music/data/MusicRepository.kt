@@ -217,7 +217,10 @@ class MusicRepository(
         val cacheKey = "lyrics_$trackId"
         cache.read(cacheKey, 7L * 24L * 60L * 60L * 1000L)?.get("text")
             ?.takeIf { it.isJsonPrimitive }?.asString
-            ?.let { return MusicLyricsResult.Success(LyricsParser.parse(it)) }
+            ?.let { cachedText ->
+                val cachedLines = LyricsParser.parse(cachedText)
+                if (cachedLines.isNotEmpty()) return MusicLyricsResult.Success(cachedLines)
+            }
         return try {
             val timestamp = System.currentTimeMillis() / 1000L
             val signature = lyricsSignature(trackId, timestamp)
