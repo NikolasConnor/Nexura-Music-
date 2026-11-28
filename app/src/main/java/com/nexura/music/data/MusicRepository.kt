@@ -8,6 +8,9 @@ import java.io.StringReader
 import java.security.MessageDigest
 import java.io.IOException
 import retrofit2.HttpException
+import javax.crypto.Mac
+import javax.crypto.spec.SecretKeySpec
+import android.util.Base64
 
 sealed interface MusicResult {
     data class Success(val payload: JsonObject) : MusicResult
@@ -213,9 +216,11 @@ class MusicRepository(
             ?.takeIf { it.isJsonPrimitive }?.asString
             ?.let { return MusicLyricsResult.Success(LyricsParser.parse(it)) }
         return try {
-            val response = api.trackLyrics(authorization(token), trackId)
+            val timestamp = System.currentTimeMillis() / 1000L
+            val signature = lyricsSignature(trackId, timestamp)
+            val response = api.trackLyrics(authorization(token), trackId, "LRC", timestamp, signature)
             val result = response.get("result")?.takeIf { it.isJsonObject }?.asJsonObject ?: response
-            val inlineText = result.get("text")?.takeIf { it.isJsonPrimitive }?.asString
+            val inlineText = (result.get("text") ?: result.get("lyrics"))?.takeIf { it.isJsonPrimitive }?.asString
             val rawText = if (!inlineText.isNullOrBlank()) {
                 inlineText
             } else {
@@ -301,6 +306,14 @@ class MusicRepository(
             event = parser.next()
         }
         return values.takeIf { listOf("host", "path", "ts", "s").all(it::containsKey) }
+    }
+
+    private fun lyricsSignature(trackId: String, timestamp: Long): String {
+        val key = "p93jhgh689SBReK6ghtw62".toByteArray(Charsets.UTF_8)
+        val mac = Mac.getInstance("HmacSHA256")
+        mac.init(SecretKeySpec(key, "HmacSHA256"))
+        val digest = mac.doFinal("${trackId}${timestamp}".toByteArray(Charsets.UTF_8))
+        return Base64.encodeToString(digest, Base64.NO_WRAP)
     }
 
     private fun md5(value: String): String = MessageDigest.getInstance("MD5")
