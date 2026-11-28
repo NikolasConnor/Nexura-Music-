@@ -1,13 +1,10 @@
 package com.nexura.music
 
-import android.app.Activity
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.lifecycle.lifecycleScope
-import com.nexura.music.auth.YandexOAuth
 import com.nexura.music.data.TokenVault
 import com.nexura.music.data.MusicRepository
 import com.nexura.music.data.MusicServiceFactory
