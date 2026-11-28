@@ -2,6 +2,7 @@ package com.nexura.music.playback
 
 import android.content.ComponentName
 import android.content.Context
+import android.net.Uri
 import androidx.core.content.ContextCompat
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
@@ -16,6 +17,7 @@ data class PlaybackUiState(
     val artist: String = "Подключите каталог Яндекс Музыки",
     val isPlaying: Boolean = false,
     val isBuffering: Boolean = false,
+    val artworkUrl: String? = null,
     val error: String? = null
 )
 
@@ -57,7 +59,7 @@ class PlaybackController(
         }, mainExecutor)
     }
 
-    fun play(url: String, title: String, artist: String) {
+    fun play(url: String, title: String, artist: String, artworkUrl: String? = null) {
         controllerFuture.addListener({
             try {
                 val player = controller ?: controllerFuture.get().also {
@@ -67,6 +69,7 @@ class PlaybackController(
                 val metadata = MediaMetadata.Builder()
                     .setTitle(title)
                     .setArtist(artist)
+                    .apply { if (!artworkUrl.isNullOrBlank()) setArtworkUri(Uri.parse(artworkUrl)) }
                     .build()
                 player.setMediaItem(MediaItem.Builder().setUri(url).setMediaMetadata(metadata).build())
                 player.prepare()
@@ -109,6 +112,7 @@ class PlaybackController(
             artist = metadata?.artist?.toString()?.takeIf { it.isNotBlank() } ?: "Nexura Music",
             isPlaying = player?.isPlaying == true,
             isBuffering = player?.playbackState == Player.STATE_BUFFERING,
+            artworkUrl = metadata?.artworkUri?.toString(),
             error = null
         )
     }
