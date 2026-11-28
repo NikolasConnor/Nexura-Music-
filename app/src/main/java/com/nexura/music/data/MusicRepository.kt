@@ -8,6 +8,7 @@ import java.io.StringReader
 import java.security.MessageDigest
 import java.io.IOException
 import retrofit2.HttpException
+import kotlinx.coroutines.CancellationException
 import javax.crypto.Mac
 import javax.crypto.spec.SecretKeySpec
 import android.util.Base64
@@ -41,6 +42,8 @@ class MusicRepository(
             val id = profile.get("id")?.takeUnless { it.isJsonNull }?.asString
             if (id.isNullOrBlank()) MusicResult.Failure("Яндекс ID не подтвердил профиль: в ответе нет ID пользователя.")
             else MusicResult.Success(profile)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (error: Exception) {
             MusicResult.Failure(identityError(error))
         }
@@ -62,6 +65,8 @@ class MusicRepository(
             } else {
                 MusicResult.Success(status.asObjectOrNull() ?: JsonObject())
             }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (error: Exception) {
             MusicResult.Failure(musicError(error))
         }
@@ -129,6 +134,8 @@ class MusicRepository(
             }
             cache.write("liked_tracks", payload)
             MusicResult.Success(payload)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (error: Exception) {
             cache.read("liked_tracks", Long.MAX_VALUE)?.let { return MusicResult.Success(it) }
             MusicResult.Failure(musicError(error))
@@ -150,6 +157,8 @@ class MusicRepository(
                 else api.unlikeTrack(auth, userId, trackId)
             cache.remove("liked_tracks")
             MusicResult.Success(response)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (error: Exception) {
             MusicResult.Failure(musicError(error))
         }
@@ -169,6 +178,8 @@ class MusicRepository(
             val payload = api.userPlaylists(auth, userId)
             cache.write("playlists", payload)
             MusicResult.Success(payload)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (error: Exception) {
             cache.read("playlists", Long.MAX_VALUE)?.let { return MusicResult.Success(it) }
             MusicResult.Failure(musicError(error))
@@ -204,6 +215,8 @@ class MusicRepository(
             }
             cache.write("playlist_tracks_$kind", payload)
             MusicResult.Success(payload)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (error: Exception) {
             cache.read("playlist_tracks_$kind", Long.MAX_VALUE)?.let { return MusicResult.Success(it) }
             MusicResult.Failure(musicError(error))
@@ -245,6 +258,8 @@ class MusicRepository(
             val lines = LyricsParser.parse(rawText)
             if (lines.isEmpty()) MusicLyricsResult.Failure("Не удалось разобрать текст песни.")
             else MusicLyricsResult.Success(lines)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (error: Exception) {
             if (error is HttpException && error.code() == 404) {
                 MusicLyricsResult.Failure("Для этого трека текст песни не найден.")
@@ -292,6 +307,8 @@ class MusicRepository(
             }
             val signature = md5("XGRlBW9FXlekgbPrRHuSiA" + path.removePrefix("/") + salt)
             MusicStreamResult.Success("https://$host/get-mp3/$signature/$timestamp$path")
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (error: Exception) {
             MusicStreamResult.Failure(musicError(error))
         }
@@ -332,6 +349,8 @@ class MusicRepository(
             ?: return MusicResult.Failure("Подключите отдельный токен Яндекс Музыки в настройках")
         return try {
             MusicResult.Success(api.search(authorization = authorization(token), text = query.trim(), page = page.coerceAtLeast(0)))
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (error: Exception) {
             MusicResult.Failure(musicError(error))
         }
