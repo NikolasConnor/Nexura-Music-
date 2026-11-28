@@ -130,6 +130,7 @@ class MusicRepository(
             cache.write("liked_tracks", payload)
             MusicResult.Success(payload)
         } catch (error: Exception) {
+            cache.read("liked_tracks", Long.MAX_VALUE)?.let { return MusicResult.Success(it) }
             MusicResult.Failure(musicError(error))
         }
     }
@@ -169,6 +170,7 @@ class MusicRepository(
             cache.write("playlists", payload)
             MusicResult.Success(payload)
         } catch (error: Exception) {
+            cache.read("playlists", Long.MAX_VALUE)?.let { return MusicResult.Success(it) }
             MusicResult.Failure(musicError(error))
         }
     }
@@ -203,6 +205,7 @@ class MusicRepository(
             cache.write("playlist_tracks_$kind", payload)
             MusicResult.Success(payload)
         } catch (error: Exception) {
+            cache.read("playlist_tracks_$kind", Long.MAX_VALUE)?.let { return MusicResult.Success(it) }
             MusicResult.Failure(musicError(error))
         }
     }
