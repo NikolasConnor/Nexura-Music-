@@ -100,6 +100,12 @@ class PlaybackController(
         }, mainExecutor)
     }
 
+    fun stop() {
+        controller?.stop()
+        controller?.clearMediaItems()
+        publish()
+    }
+
     fun togglePlayback() {
         controller?.let { player ->
             if (player.isPlaying) player.pause() else player.play()
