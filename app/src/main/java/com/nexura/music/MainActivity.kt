@@ -1,8 +1,21 @@
 package com.nexura.music
 
+import android.app.Activity
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.lifecycle.lifecycleScope
+import android.net.Uri
+import com.nexura.music.auth.YandexOAuth
+import com.nexura.music.data.TokenVault
+import net.openid.appauth.AuthorizationException
+import net.openid.appauth.AuthorizationResponse
+import net.openid.appauth.AuthorizationService
+import net.openid.appauth.AuthorizationServiceConfiguration
+import androidx.compose.runtime.remember
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -60,14 +73,66 @@ private enum class Tab(val title: String) {
 }
 
 class MainActivity : ComponentActivity() {
+    private lateinit var authorizationService: AuthorizationService
+    private lateinit var tokenVault: TokenVault
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContent { MaterialTheme { NexuraMusicApp() } }
+        authorizationService = AuthorizationService(this)
+        tokenVault = TokenVault(applicationContext)
+        setContent {
+            MaterialTheme {
+                var authStatus by rememberSaveable { mutableStateOf("Не подключён") }
+                val authLauncher = rememberLauncherForActivityResult(
+                    ActivityResultContracts.StartActivityForResult()
+                ) { result ->
+                    val data = result.data
+                    if (result.resultCode == Activity.RESULT_OK && data != null) {
+                        val response = AuthorizationResponse.fromIntent(data)
+                        val authError = AuthorizationException.fromIntent(data)
+                        if (response != null) {
+                            authorizationService.performTokenRequest(response.createTokenExchangeRequest()) { tokenResponse, tokenError ->
+                                val accessToken = tokenResponse?.accessToken
+                                if (accessToken != null) {
+                                    lifecycleScope.launch {
+                                        tokenVault.save(accessToken)
+                                        authStatus = "Яндекс ID подключён"
+                                    }
+                                } else {
+                                    authStatus = tokenError?.errorDescription ?: "Не удалось получить токен"
+                                }
+                            }
+                        } else {
+                            authStatus = authError?.errorDescription ?: "Авторизация отменена"
+                        }
+                    } else {
+                        authStatus = "Авторизация отменена"
+                    }
+                }
+                NexuraMusicApp(
+                    authStatus = authStatus,
+                    onConnect = {
+                        val clientId = BuildConfig.YANDEX_CLIENT_ID
+                        if (clientId.isBlank()) {
+                            authStatus = "Добавьте YANDEX_CLIENT_ID в local.properties"
+                        } else {
+                            val request = YandexOAuth.authorizationRequest(clientId)
+                            authLauncher.launch(authorizationService.getAuthorizationRequestIntent(request))
+                        }
+                    }
+                )
+            }
+        }
+    }
+
+    override fun onDestroy() {
+        authorizationService.dispose()
+        super.onDestroy()
     }
 }
 
 @Composable
-private fun NexuraMusicApp() {
+private fun NexuraMusicApp(authStatus: String, onConnect: () -> Unit) {
     var selected by rememberSaveable { mutableStateOf(Tab.HOME) }
     var query by rememberSaveable { mutableStateOf("") }
 
@@ -85,7 +150,7 @@ private fun NexuraMusicApp() {
                     Tab.HOME -> HomeScreen(onSearch = { selected = Tab.SEARCH })
                     Tab.SEARCH -> SearchScreen(query = query, onQuery = { query = it })
                     Tab.LIBRARY -> LibraryScreen()
-                    Tab.SETTINGS -> SettingsScreen()
+                    Tab.SETTINGS -> SettingsScreen(authStatus = authStatus, onConnect = onConnect)
                 }
             }
             MiniPlayer()
@@ -190,14 +255,17 @@ private fun LibraryScreen() {
 }
 
 @Composable
-private fun SettingsScreen() {
+private fun SettingsScreen(authStatus: String, onConnect: () -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
         Text("Настройки", color = Color.White, fontSize = 30.sp, fontWeight = FontWeight.Bold)
         GlassCard {
             Text("Аккаунт Яндекса", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
-            Text("Не подключён", color = Muted, fontSize = 13.sp)
-            Text("Вход станет доступен после подтверждения безопасного OAuth-сценария.",
+            Text(authStatus, color = if (authStatus == "Яндекс ID подключён") Color(0xFF75D6A0) else Muted, fontSize = 13.sp)
+            Text("Вход использует официальный OAuth Яндекс ID. Это само по себе не гарантирует доступ к неофициальному API Яндекс Музыки.",
                 color = Muted, fontSize = 13.sp, lineHeight = 19.sp)
+            androidx.compose.material3.Button(onClick = onConnect) {
+                Text("Подключить Яндекс ID")
+            }
         }
         GlassCard {
             Text("Внешний вид", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
