@@ -42,9 +42,13 @@ import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.SkipNext
+import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.Button
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -71,7 +75,7 @@ private val Accent = Color(0xFFFF4778)
 private val BorderGlass = Color(0x33FFFFFF)
 
 private enum class Tab(val title: String) {
-    HOME("Главная"), SEARCH("Поиск"), LIBRARY("Моя музыка"), SETTINGS("Настройки")
+    HOME("Главная"), SEARCH("Поиск"), LIBRARY("Моя музыка"), PLAYER("Плеер"), SETTINGS("Настройки")
 }
 
 class MainActivity : ComponentActivity() {
@@ -164,10 +168,11 @@ private fun NexuraMusicApp(authStatus: String, onSearch: suspend (String) -> Mus
                     Tab.HOME -> HomeScreen(onSearch = { selected = Tab.SEARCH })
                     Tab.SEARCH -> SearchScreen(query = query, onQuery = { query = it }, onSearch = onSearch)
                     Tab.LIBRARY -> LibraryScreen(onLoad = { musicRepository.likedTracks() })
+                    Tab.PLAYER -> PlayerScreen()
                     Tab.SETTINGS -> SettingsScreen(authStatus = authStatus, onConnect = onConnect, onDisconnect = onDisconnect)
                 }
             }
-            MiniPlayer()
+            MiniPlayer(onClick = { selected = Tab.PLAYER })
             Spacer(Modifier.height(12.dp))
             BottomBar(selected = selected, onSelect = { selected = it })
         }
@@ -345,9 +350,9 @@ private fun SettingsScreen(authStatus: String, onConnect: () -> Unit, onDisconne
 }
 
 @Composable
-private fun MiniPlayer() {
+private fun MiniPlayer(onClick: () -> Unit) {
     Surface(color = Color(0x332D243B), shape = RoundedCornerShape(18.dp),
-        modifier = Modifier.fillMaxWidth().border(1.dp, BorderGlass, RoundedCornerShape(18.dp))) {
+        modifier = Modifier.fillMaxWidth().border(1.dp, BorderGlass, RoundedCornerShape(18.dp)).clickable(onClick = onClick)) {
         Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
             Surface(color = Color(0x553F3155), shape = RoundedCornerShape(12.dp)) {
                 Icon(Icons.Rounded.Headphones, contentDescription = null, tint = Accent, modifier = Modifier.padding(10.dp))
@@ -358,6 +363,55 @@ private fun MiniPlayer() {
                 Text("Ожидает подключения", color = Muted, fontSize = 11.sp)
             }
             Icon(Icons.Rounded.PlayArrow, contentDescription = "Воспроизведение недоступно", tint = Muted, modifier = Modifier.size(25.dp))
+        }
+    }
+}
+
+
+@Composable
+private fun PlayerScreen() {
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(22.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Text("СЕЙЧАС ИГРАЕТ", color = Muted, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
+        Box(
+            modifier = Modifier.fillMaxWidth().height(270.dp)
+                .background(
+                    Brush.linearGradient(listOf(Color(0xFF44214F), Color(0xFF171A32), Color(0xFF7D294E))),
+                    RoundedCornerShape(30.dp)
+                )
+                .border(1.dp, BorderGlass, RoundedCornerShape(30.dp)),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(Icons.Rounded.Headphones, contentDescription = null, tint = Color(0xCCFFFFFF), modifier = Modifier.size(82.dp))
+        }
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text("Трек пока не выбран", color = Color.White, fontSize = 23.sp, fontWeight = FontWeight.Bold)
+            Text("Подключите каталог Яндекс Музыки", color = Muted, fontSize = 14.sp)
+        }
+        LinearProgressIndicator(
+            progress = { 0f },
+            modifier = Modifier.fillMaxWidth(),
+            color = Accent,
+            trackColor = Color(0x33FFFFFF)
+        )
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = {}, enabled = false) {
+                Icon(Icons.Rounded.SkipPrevious, contentDescription = "Предыдущий трек", tint = Muted, modifier = Modifier.size(32.dp))
+            }
+            Surface(color = Color(0x44FF4778), shape = CircleShape, modifier = Modifier.size(68.dp)) {
+                Icon(Icons.Rounded.PlayArrow, contentDescription = "Воспроизведение пока недоступно", tint = Color.White, modifier = Modifier.padding(16.dp).size(36.dp))
+            }
+            IconButton(onClick = {}, enabled = false) {
+                Icon(Icons.Rounded.SkipNext, contentDescription = "Следующий трек", tint = Muted, modifier = Modifier.size(32.dp))
+            }
+        }
+        GlassCard {
+            Text("Воспроизведение ещё не подключено", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+            Text("Media3 уже добавлен. Для запуска музыки нужно подтвердить разрешённый способ получения потока от Яндекс Музыки. Защиту DRM мы обходить не будем.",
+                color = Muted, fontSize = 13.sp, lineHeight = 19.sp)
         }
     }
 }
