@@ -7,7 +7,6 @@ import androidx.activity.compose.setContent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.lifecycle.lifecycleScope
-import android.net.Uri
 import com.nexura.music.auth.YandexOAuth
 import com.nexura.music.data.TokenVault
 import com.nexura.music.data.MusicRepository
@@ -16,8 +15,6 @@ import com.nexura.music.data.MusicResult
 import net.openid.appauth.AuthorizationException
 import net.openid.appauth.AuthorizationResponse
 import net.openid.appauth.AuthorizationService
-import net.openid.appauth.AuthorizationServiceConfiguration
-import androidx.compose.runtime.remember
 import kotlinx.coroutines.launch
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -206,7 +203,7 @@ private fun HomeScreen(onSearch: () -> Unit) {
                 Spacer(Modifier.height(18.dp))
                 Text("Подключим Яндекс ID", color = Color.White, fontSize = 21.sp, fontWeight = FontWeight.SemiBold)
                 Spacer(Modifier.height(7.dp))
-                Text("После настройки безопасной авторизации здесь появятся ваша библиотека и рекомендации.",
+                Text("После проверки доступа к музыкальному API здесь появятся библиотека и рекомендации.",
                     color = Muted, fontSize = 13.sp, lineHeight = 19.sp)
             }
         }
@@ -329,10 +326,10 @@ private fun SettingsScreen(authStatus: String, onConnect: () -> Unit, onDisconne
         GlassCard {
             Text("Аккаунт Яндекса", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
             Text(authStatus, color = if (authStatus == "Яндекс ID подключён") Color(0xFF75D6A0) else Muted, fontSize = 13.sp)
-            Text("Вход использует официальный OAuth Яндекс ID. Это само по себе не гарантирует доступ к неофициальному API Яндекс Музыки.",
+            Text("Вход использует OAuth Яндекс ID. Он не гарантирует доступ к каталогу Яндекс Музыки. Выход удаляет токен только с этого устройства.",
                 color = Muted, fontSize = 13.sp, lineHeight = 19.sp)
             if (authStatus == "Яндекс ID подключён") {
-                Button(onClick = onDisconnect) { Text("Отключить аккаунт") }
+                Button(onClick = onDisconnect) { Text("Выйти на этом устройстве") }
             } else {
                 Button(onClick = onConnect) { Text("Подключить Яндекс ID") }
             }
