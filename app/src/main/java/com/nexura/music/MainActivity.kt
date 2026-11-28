@@ -9,6 +9,11 @@ import com.nexura.music.data.TokenVault
 import com.nexura.music.data.MusicRepository
 import com.nexura.music.data.MusicServiceFactory
 import com.nexura.music.data.MusicResult
+import com.nexura.music.data.MusicJsonParser
+import com.nexura.music.data.MusicTrack
+import com.nexura.music.playback.PlaybackController
+import com.nexura.music.playback.PlaybackUiState
+import coil.compose.AsyncImage
 import com.yandex.authsdk.YandexAuthSdk
 import com.yandex.authsdk.YandexAuthOptions
 import com.yandex.authsdk.YandexAuthLoginOptions
@@ -42,6 +47,7 @@ import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material.icons.rounded.Search
@@ -53,19 +59,24 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
@@ -93,24 +104,54 @@ private enum class Tab(val title: String) {
 class MainActivity : ComponentActivity() {
     private lateinit var tokenVault: TokenVault
     private lateinit var musicRepository: MusicRepository
+    private lateinit var playbackController: PlaybackController
+    private val playbackUiState = mutableStateOf(PlaybackUiState())
+    private var playbackQueue: List<MusicTrack> = emptyList()
+    private var playbackQueueIndex: Int = -1
+    private var playbackRequestId: Long = 0L
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val yandexAuthSdk = YandexAuthSdk.create(YandexAuthOptions(this))
         tokenVault = TokenVault(applicationContext)
-        musicRepository = MusicRepository(MusicServiceFactory.create(), tokenVault)
+        musicRepository = MusicRepository(MusicServiceFactory.create(), MusicServiceFactory.createIdentity(), tokenVault)
+        playbackController = PlaybackController(
+            this,
+            onStateChanged = { state -> playbackUiState.value = state },
+            onTrackEnded = { playNextQueueTrack() }
+        )
         setContent {
             MaterialTheme(colorScheme = NexuraColorScheme) {
                 var authStatus by rememberSaveable { mutableStateOf("Не подключён") }
+                var musicTokenStatus by rememberSaveable { mutableStateOf("Музыкальный доступ не подключён") }
                 LaunchedEffect(Unit) {
-                    if (tokenVault.read() != null) authStatus = "Яндекс ID подключён"
+                    if (tokenVault.readMusicToken() == null) {
+                        musicTokenStatus = "Музыкальный токен не добавлен"
+                    } else {
+                        musicTokenStatus = "Музыкальный токен сохранён · проверяем…"
+                        musicTokenStatus = when (val result = musicRepository.verifyMusicAccess()) {
+                            is MusicResult.Success -> "Музыкальный API отвечает · доступ проверен"
+                            is MusicResult.Failure -> result.message
+                        }
+                    }
+                }
+                LaunchedEffect(Unit) {
+                    if (tokenVault.read() != null) {
+                        authStatus = "Яндекс ID подключён · проверяем доступ к музыке…"
+                        authStatus = musicConnectionLabel()
+                    }
                 }
                 val authLauncher = rememberLauncherForActivityResult(yandexAuthSdk.contract) { result ->
                     when (result) {
                         is YandexAuthResult.Success -> {
                             lifecycleScope.launch {
-                                tokenVault.save(result.token.value)
-                                authStatus = "Яндекс ID подключён"
+                                try {
+                                    tokenVault.save(result.token.value)
+                                    authStatus = "Яндекс ID подключён · проверяем доступ к музыке…"
+                                    authStatus = musicConnectionLabel()
+                                } catch (_: Exception) {
+                                    authStatus = "Вход выполнен, но не удалось безопасно сохранить токен"
+                                }
                             }
                         }
                         is YandexAuthResult.Failure -> {
@@ -123,8 +164,38 @@ class MainActivity : ComponentActivity() {
                 }
                 NexuraMusicApp(
                     authStatus = authStatus,
-                    onSearch = { query -> musicRepository.search(query) },
+                    musicTokenStatus = musicTokenStatus,
+                    onSaveMusicToken = { rawToken ->
+                        lifecycleScope.launch {
+                            try {
+                                tokenVault.saveMusicToken(rawToken.trim())
+                                musicTokenStatus = "Токен сохранён · проверяем доступ…"
+                                musicTokenStatus = when (val result = musicRepository.verifyMusicAccess()) {
+                                    is MusicResult.Success -> "Музыкальный API отвечает · доступ проверен"
+                                    is MusicResult.Failure -> result.message
+                                }
+                            } catch (_: Exception) {
+                                musicTokenStatus = "Не удалось безопасно сохранить музыкальный токен"
+                            }
+                        }
+                    },
+                    onRemoveMusicToken = {
+                        lifecycleScope.launch {
+                            tokenVault.clearMusicToken()
+                            musicTokenStatus = "Музыкальный токен удалён с устройства"
+                        }
+                    },
+                    onSearch = { query, page -> musicRepository.search(query, page) },
                     onLoadLibrary = { musicRepository.likedTracks() },
+                    onLoadPlaylists = { musicRepository.playlists() },
+                    onLoadPlaylistTracks = { kind -> musicRepository.playlistTracks(kind) },
+                    onToggleLike = { track, liked -> musicRepository.setTrackLiked(track.id, liked) },
+                    playbackState = playbackUiState.value,
+                    onPlayTrack = { tracks, index -> playQueue(tracks, index) },
+                    onTogglePlayback = { playbackController.togglePlayback() },
+                    onSkipNext = { playNextQueueTrack() },
+                    onSkipPrevious = { playPreviousQueueTrack() },
+                    onSeekTo = { positionMs -> playbackController.seekTo(positionMs) },
                     onDisconnect = {
                         lifecycleScope.launch {
                             tokenVault.clear()
@@ -144,13 +215,71 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun playQueue(tracks: List<MusicTrack>, startIndex: Int) {
+        if (tracks.isEmpty() || startIndex !in tracks.indices) return
+        playbackQueue = tracks
+        playbackQueueIndex = startIndex
+        playCurrentQueueTrack()
+    }
+
+    private fun playCurrentQueueTrack() {
+        val track = playbackQueue.getOrNull(playbackQueueIndex) ?: return
+        val requestId = ++playbackRequestId
+        playbackController.stop()
+        playbackUiState.value = PlaybackUiState(
+            title = track.title,
+            artist = track.artists.ifBlank { "Nexura Music" },
+            isBuffering = true
+        )
+        lifecycleScope.launch {
+            when (val stream = musicRepository.resolvePlayableUrl(track.id)) {
+                is com.nexura.music.data.MusicStreamResult.Success -> {
+                    if (requestId == playbackRequestId) {
+                        playbackController.play(stream.url, track.title, track.artists, track.artworkUrl)
+                    }
+                }
+                is com.nexura.music.data.MusicStreamResult.Failure -> {
+                    if (requestId == playbackRequestId) {
+                        playbackUiState.value = playbackUiState.value.copy(isBuffering = false, error = stream.message)
+                    }
+                }
+            }
+        }
+    }
+
+    private fun playNextQueueTrack() {
+        if (playbackQueueIndex < playbackQueue.lastIndex) {
+            playbackQueueIndex += 1
+            playCurrentQueueTrack()
+        }
+    }
+
+    private fun playPreviousQueueTrack() {
+        if (playbackQueueIndex > 0) {
+            playbackQueueIndex -= 1
+            playCurrentQueueTrack()
+        }
+    }
+
+    private suspend fun musicConnectionLabel(): String {
+        return when (val result = musicRepository.verifyConnection()) {
+            is MusicResult.Success -> {
+                val login = result.payload.get("login")?.takeUnless { it.isJsonNull }?.asString
+                if (login.isNullOrBlank()) "Яндекс ID подключён · профиль подтверждён, каталог Музыки отдельно не подключён"
+                else "Яндекс ID подключён (@$login) · каталог Музыки отдельно не подключён"
+            }
+            is MusicResult.Failure -> "Яндекс ID подключён · ${result.message}"
+        }
+    }
+
     override fun onDestroy() {
+        if (::playbackController.isInitialized) playbackController.release()
         super.onDestroy()
     }
 }
 
 @Composable
-private fun NexuraMusicApp(authStatus: String, onSearch: suspend (String) -> MusicResult, onLoadLibrary: suspend () -> MusicResult, onDisconnect: () -> Unit, onConnect: () -> Unit) {
+private fun NexuraMusicApp(authStatus: String, musicTokenStatus: String, onSaveMusicToken: (String) -> Unit, onRemoveMusicToken: () -> Unit, onSearch: suspend (String, Int) -> MusicResult, onLoadLibrary: suspend () -> MusicResult, onLoadPlaylists: suspend () -> MusicResult, onLoadPlaylistTracks: suspend (String) -> MusicResult, onToggleLike: suspend (MusicTrack, Boolean) -> MusicResult, playbackState: PlaybackUiState, onPlayTrack: (List<MusicTrack>, Int) -> Unit, onTogglePlayback: () -> Unit, onSkipNext: () -> Unit, onSkipPrevious: () -> Unit, onSeekTo: (Long) -> Unit, onDisconnect: () -> Unit, onConnect: () -> Unit) {
     var selected by rememberSaveable { mutableStateOf(Tab.HOME) }
     var query by rememberSaveable { mutableStateOf("") }
 
@@ -165,14 +294,14 @@ private fun NexuraMusicApp(authStatus: String, onSearch: suspend (String) -> Mus
             Spacer(Modifier.height(24.dp))
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 when (selected) {
-                    Tab.HOME -> HomeScreen(onSearch = { selected = Tab.SEARCH })
-                    Tab.SEARCH -> SearchScreen(query = query, onQuery = { query = it }, onSearch = onSearch)
-                    Tab.LIBRARY -> LibraryScreen(onLoad = onLoadLibrary)
-                    Tab.PLAYER -> PlayerScreen()
-                    Tab.SETTINGS -> SettingsScreen(authStatus = authStatus, onConnect = onConnect, onDisconnect = onDisconnect)
+                    Tab.HOME -> HomeScreen(onSearch = { selected = Tab.SEARCH }, onLibrary = { selected = Tab.LIBRARY })
+                    Tab.SEARCH -> SearchScreen(query = query, onQuery = { query = it }, onSearch = onSearch, onPlayTrack = onPlayTrack, onToggleLike = onToggleLike)
+                    Tab.LIBRARY -> LibraryScreen(onLoad = onLoadLibrary, onLoadPlaylists = onLoadPlaylists, onLoadPlaylistTracks = onLoadPlaylistTracks, onPlayTrack = onPlayTrack, onToggleLike = onToggleLike)
+                    Tab.PLAYER -> PlayerScreen(playbackState, onTogglePlayback, onSkipPrevious, onSkipNext, onSeekTo)
+                    Tab.SETTINGS -> SettingsScreen(authStatus = authStatus, musicTokenStatus = musicTokenStatus, onSaveMusicToken = onSaveMusicToken, onRemoveMusicToken = onRemoveMusicToken, onConnect = onConnect, onDisconnect = onDisconnect)
                 }
             }
-            MiniPlayer(onClick = { selected = Tab.PLAYER })
+            MiniPlayer(playbackState, onClick = { selected = Tab.PLAYER }, onTogglePlayback = onTogglePlayback)
             Spacer(Modifier.height(12.dp))
             BottomBar(selected = selected, onSelect = { selected = it })
         }
@@ -194,7 +323,7 @@ private fun Header() {
 }
 
 @Composable
-private fun HomeScreen(onSearch: () -> Unit) {
+private fun HomeScreen(onSearch: () -> Unit, onLibrary: () -> Unit) {
     LazyColumn(verticalArrangement = Arrangement.spacedBy(18.dp), modifier = Modifier.fillMaxWidth()) {
         item {
             Text("Твоя музыка.\nТвой ритм.", color = Color.White, fontSize = 34.sp,
@@ -206,9 +335,9 @@ private fun HomeScreen(onSearch: () -> Unit) {
             GlassCard {
                 Text("ВАША МУЗЫКА", color = Accent, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
                 Spacer(Modifier.height(18.dp))
-                Text("Подключим Яндекс ID", color = Color.White, fontSize = 21.sp, fontWeight = FontWeight.SemiBold)
+                Text("Ваша музыка рядом", color = Color.White, fontSize = 21.sp, fontWeight = FontWeight.SemiBold)
                 Spacer(Modifier.height(7.dp))
-                Text("После проверки доступа к музыкальному API здесь появятся библиотека и рекомендации.",
+                Text("Откройте избранное или плейлисты — библиотека синхронизируется с вашим аккаунтом.",
                     color = Muted, fontSize = 13.sp, lineHeight = 19.sp)
             }
         }
@@ -216,16 +345,16 @@ private fun HomeScreen(onSearch: () -> Unit) {
             Text("БЫСТРЫЙ ДОСТУП", color = Muted, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 QuickTile("Поиск", Icons.Rounded.Search, Modifier.weight(1f), onSearch)
-                QuickTile("Избранное", Icons.Rounded.Favorite, Modifier.weight(1f)) {}
-                QuickTile("Коллекция", Icons.Rounded.LibraryMusic, Modifier.weight(1f)) {}
+                QuickTile("Избранное", Icons.Rounded.Favorite, Modifier.weight(1f), onLibrary)
+                QuickTile("Коллекция", Icons.Rounded.LibraryMusic, Modifier.weight(1f), onLibrary)
             }
         }
         item {
             GlassCard {
                 Text("ПЕРВЫЙ ЗАПУСК", color = Accent, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
                 Spacer(Modifier.height(8.dp))
-                Text("Пока без подключения", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
-                Text("Это интерфейс клиента. Каталог, аккаунт и музыкальная библиотека должны поступать из Яндекс Музыки.",
+                Text("Каталог и воспроизведение", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+                Text("Ищите треки, открывайте плейлисты и слушайте доступные полные потоки в плеере Nexura.",
                     color = Muted, fontSize = 13.sp, lineHeight = 19.sp)
             }
         }
@@ -233,11 +362,30 @@ private fun HomeScreen(onSearch: () -> Unit) {
 }
 
 @Composable
-private fun SearchScreen(query: String, onQuery: (String) -> Unit, onSearch: suspend (String) -> MusicResult) {
+private fun SearchScreen(query: String, onQuery: (String) -> Unit, onSearch: suspend (String, Int) -> MusicResult, onPlayTrack: (List<MusicTrack>, Int) -> Unit, onToggleLike: suspend (MusicTrack, Boolean) -> MusicResult) {
     var searchMessage by rememberSaveable { mutableStateOf("Введите запрос и выполните поиск по каталогу.") }
-    var results by rememberSaveable { mutableStateOf(emptyList<String>()) }
+    var results by remember { mutableStateOf(emptyList<MusicTrack>()) }
     var searching by rememberSaveable { mutableStateOf(false) }
+    var page by rememberSaveable { mutableStateOf(0) }
+    var likeMessage by rememberSaveable { mutableStateOf("") }
     val searchScope = androidx.compose.runtime.rememberCoroutineScope()
+    fun loadPage(targetPage: Int) {
+        searchScope.launch {
+            searching = true
+            searchMessage = "Ищем в каталоге Яндекс Музыки…"
+            results = emptyList()
+            when (val response = onSearch(query, targetPage)) {
+                is MusicResult.Success -> {
+                    results = MusicJsonParser.tracks(response.payload)
+                    page = targetPage
+                    searchMessage = if (results.isEmpty()) "На этой странице треки не найдены."
+                        else "Найдено: ${results.size}"
+                }
+                is MusicResult.Failure -> searchMessage = response.message
+            }
+            searching = false
+        }
+    }
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(18.dp)) {
         Text("Поиск", color = Color.White, fontSize = 30.sp, fontWeight = FontWeight.Bold)
         Surface(color = Glass, shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth().border(1.dp, BorderGlass, RoundedCornerShape(18.dp))) {
@@ -255,89 +403,218 @@ private fun SearchScreen(query: String, onQuery: (String) -> Unit, onSearch: sus
                     })
             }
         }
-        Button(
-            onClick = {
-                searchScope.launch {
-                    searching = true
-                    searchMessage = "Ищем в каталоге Яндекс Музыки…"
-                    results = emptyList()
-                    when (val response = onSearch(query)) {
-                        is MusicResult.Success -> {
-                            results = parseTrackResults(response.payload)
-                            searchMessage = if (results.isEmpty()) "Ответ получен, но список треков не распознан. Формат API мог измениться."
-                                else "Найдено: ${results.size}"
-                        }
-                        is MusicResult.Failure -> searchMessage = response.message
-                    }
-                    searching = false
-                }
-            },
-            enabled = query.isNotBlank() && !searching
-        ) {
+        Button(onClick = { page = 0; loadPage(0) }, enabled = query.isNotBlank() && !searching) {
             Text(if (searching) "Поиск…" else "Искать")
         }
         GlassCard {
             Text(if (query.isBlank()) "Ищите любимую музыку" else "Запрос: $query",
                 color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
             Text(searchMessage, color = Muted, fontSize = 13.sp, lineHeight = 19.sp)
-            results.forEachIndexed { index, item ->
-                Text("${index + 1}. $item", color = Color.White, fontSize = 13.sp, lineHeight = 18.sp)
+            if (likeMessage.isNotBlank()) Text(likeMessage, color = Accent, fontSize = 12.sp)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Button(onClick = { loadPage(page - 1) }, enabled = page > 0 && !searching) { Text("Назад") }
+                Text("Страница ${page + 1}", color = Muted, fontSize = 12.sp)
+                Button(onClick = { loadPage(page + 1) }, enabled = results.size >= 20 && !searching) { Text("Дальше") }
+            }
+            results.forEachIndexed { index, track ->
+                Row(
+                    Modifier.fillMaxWidth().clickable { onPlayTrack(results, index) }.padding(vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    AsyncImage(
+                        model = track.artworkUrl,
+                        contentDescription = "Обложка ${track.title}",
+                        modifier = Modifier.size(52.dp),
+                        contentScale = ContentScale.Crop
+                    )
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Text(track.title, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                        Text(track.artists.ifBlank { "Исполнитель не указан" }, color = Muted, fontSize = 12.sp)
+                    }
+                    IconButton(onClick = {
+                        searchScope.launch {
+                            likeMessage = "Сохраняем в избранное…"
+                            likeMessage = when (val result = onToggleLike(track, true)) {
+                                is MusicResult.Success -> "Добавлено в избранное"
+                                is MusicResult.Failure -> result.message
+                            }
+                        }
+                    }) {
+                        Icon(Icons.Rounded.Favorite, contentDescription = "Добавить в избранное", tint = Accent)
+                    }
+                }
             }
         }
     }
 }
 
 @Composable
-private fun LibraryScreen(onLoad: suspend () -> MusicResult) {
-    var message by rememberSaveable { mutableStateOf("Здесь будет избранное из вашего аккаунта Яндекс Музыки.") }
-    var items by rememberSaveable { mutableStateOf(emptyList<String>()) }
+private fun LibraryScreen(
+    onLoad: suspend () -> MusicResult,
+    onLoadPlaylists: suspend () -> MusicResult,
+    onLoadPlaylistTracks: suspend (String) -> MusicResult,
+    onPlayTrack: (List<MusicTrack>, Int) -> Unit,
+    onToggleLike: suspend (MusicTrack, Boolean) -> MusicResult
+) {
+    var message by rememberSaveable { mutableStateOf("Загружаем избранное…") }
+    var items by remember { mutableStateOf(emptyList<MusicTrack>()) }
     var loading by rememberSaveable { mutableStateOf(false) }
+    var playlistMessage by rememberSaveable { mutableStateOf("Загружаем плейлисты…") }
+    var playlists by rememberSaveable { mutableStateOf(emptyList<String>()) }
+    var selectedPlaylist by rememberSaveable { mutableStateOf("") }
+    var playlistTracks by remember { mutableStateOf(emptyList<MusicTrack>()) }
     val scope = androidx.compose.runtime.rememberCoroutineScope()
+
+    suspend fun refreshLibrary() {
+        loading = true
+        message = "Загружаем избранное…"
+        when (val response = onLoad()) {
+            is MusicResult.Success -> {
+                items = MusicJsonParser.tracks(response.payload)
+                message = if (items.isEmpty()) "В избранном пока нет треков."
+                    else "Треки в избранном: ${items.size}"
+            }
+            is MusicResult.Failure -> message = response.message
+        }
+        playlistMessage = "Загружаем плейлисты…"
+        when (val response = onLoadPlaylists()) {
+            is MusicResult.Success -> {
+                playlists = parsePlaylistResults(response.payload)
+                playlistMessage = if (playlists.isEmpty()) "Плейлисты не найдены."
+                    else "Плейлистов: ${playlists.size}"
+            }
+            is MusicResult.Failure -> playlistMessage = response.message
+        }
+        loading = false
+    }
+
+    LaunchedEffect(Unit) { refreshLibrary() }
+
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(18.dp)) {
         Text("Моя музыка", color = Color.White, fontSize = 30.sp, fontWeight = FontWeight.Bold)
-        Button(onClick = {
-            scope.launch {
-                loading = true
-                message = "Загружаем избранное…"
-                items = emptyList()
-                when (val response = onLoad()) {
-                    is MusicResult.Success -> {
-                        items = parseTrackResults(response.payload)
-                        message = if (items.isEmpty()) "Ответ API получен, но список избранного пуст или формат изменился."
-                            else "Треки в избранном: ${items.size}"
+        Button(onClick = { scope.launch { refreshLibrary() } }, enabled = !loading) {
+            Text(if (loading) "Обновляем…" else "Обновить библиотеку")
+        }
+        GlassCard {
+            Icon(Icons.Rounded.Favorite, contentDescription = null, tint = Accent, modifier = Modifier.size(28.dp))
+            Text("Избранные треки", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+            Text(message, color = Muted, fontSize = 13.sp, lineHeight = 19.sp)
+            items.forEachIndexed { index, track ->
+                Row(
+                    Modifier.fillMaxWidth().clickable { onPlayTrack(items, index) }.padding(vertical = 7.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    AsyncImage(model = track.artworkUrl, contentDescription = "Обложка ${track.title}",
+                        modifier = Modifier.size(52.dp), contentScale = ContentScale.Crop)
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Text(track.title, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                        Text(track.artists.ifBlank { "Исполнитель не указан" }, color = Muted, fontSize = 12.sp)
                     }
-                    is MusicResult.Failure -> message = response.message
+                    IconButton(onClick = {
+                        scope.launch {
+                            when (val result = onToggleLike(track, false)) {
+                                is MusicResult.Success -> {
+                                    items = items.filterNot { it.id == track.id }
+                                    message = "Трек удалён из избранного"
+                                }
+                                is MusicResult.Failure -> message = result.message
+                            }
+                        }
+                    }) {
+                        Icon(Icons.Rounded.Favorite, contentDescription = "Убрать из избранного", tint = Accent)
+                    }
                 }
-                loading = false
             }
-        }, enabled = !loading) {
-            Text(if (loading) "Загрузка…" else "Загрузить избранное")
         }
         GlassCard {
             Icon(Icons.Rounded.LibraryMusic, contentDescription = null, tint = Accent, modifier = Modifier.size(28.dp))
-            Text("Избранные треки", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
-            Text(message, color = Muted, fontSize = 13.sp, lineHeight = 19.sp)
-            items.forEachIndexed { index, item ->
-                Text("${index + 1}. $item", color = Color.White, fontSize = 13.sp, lineHeight = 18.sp)
+            Text("Плейлисты", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+            Text(playlistMessage, color = Muted, fontSize = 13.sp, lineHeight = 19.sp)
+            playlists.forEach { entry ->
+                val parts = entry.split("|", limit = 2)
+                val kind = parts.getOrNull(0).orEmpty()
+                val title = parts.getOrNull(1).orEmpty()
+                Text(
+                    "♫  $title",
+                    color = if (selectedPlaylist == kind) Accent else Color.White,
+                    fontSize = 14.sp,
+                    modifier = Modifier.fillMaxWidth().clickable {
+                        if (kind.isNotBlank()) {
+                            scope.launch {
+                                selectedPlaylist = kind
+                                playlistTracks = emptyList()
+                                playlistMessage = "Загружаем «$title»…"
+                                when (val response = onLoadPlaylistTracks(kind)) {
+                                    is MusicResult.Success -> {
+                                        playlistTracks = MusicJsonParser.tracks(response.payload)
+                                        playlistMessage = if (playlistTracks.isEmpty()) "В этом плейлисте пока нет доступных треков."
+                                            else "Треков в «$title»: ${playlistTracks.size}"
+                                    }
+                                    is MusicResult.Failure -> playlistMessage = response.message
+                                }
+                            }
+                        }
+                    }.padding(vertical = 7.dp)
+                )
+            }
+            playlistTracks.forEachIndexed { index, track ->
+                Row(
+                    Modifier.fillMaxWidth().clickable { onPlayTrack(playlistTracks, index) }.padding(vertical = 7.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    AsyncImage(model = track.artworkUrl, contentDescription = "Обложка ${track.title}",
+                        modifier = Modifier.size(52.dp), contentScale = ContentScale.Crop)
+                    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Text(track.title, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                        Text(track.artists.ifBlank { "Исполнитель не указан" }, color = Muted, fontSize = 12.sp)
+                    }
+                }
             }
         }
     }
 }
 
 @Composable
-private fun SettingsScreen(authStatus: String, onConnect: () -> Unit, onDisconnect: () -> Unit) {
+private fun SettingsScreen(authStatus: String, musicTokenStatus: String, onSaveMusicToken: (String) -> Unit, onRemoveMusicToken: () -> Unit, onConnect: () -> Unit, onDisconnect: () -> Unit) {
+    var musicTokenInput by rememberSaveable { mutableStateOf("") }
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(18.dp)) {
         Text("Настройки", color = Color.White, fontSize = 30.sp, fontWeight = FontWeight.Bold)
         GlassCard {
             Text("Аккаунт Яндекса", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
-            Text(authStatus, color = if (authStatus == "Яндекс ID подключён") Color(0xFF75D6A0) else Muted, fontSize = 13.sp)
+            Text(authStatus, color = if (authStatus.startsWith("Яндекс ID подключён")) Color(0xFF75D6A0) else Muted, fontSize = 13.sp)
             Text("Вход использует OAuth Яндекс ID. Он не гарантирует доступ к каталогу Яндекс Музыки. Выход удаляет токен только с этого устройства.",
                 color = Muted, fontSize = 13.sp, lineHeight = 19.sp)
-            if (authStatus == "Яндекс ID подключён") {
+            if (authStatus.startsWith("Яндекс ID подключён")) {
                 Button(onClick = onDisconnect) { Text("Выйти на этом устройстве") }
             } else {
                 Button(onClick = onConnect) { Text("Подключить Яндекс ID") }
             }
+        }
+        GlassCard {
+            Text("Доступ к Яндекс Музыке", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+            Text(musicTokenStatus, color = if (musicTokenStatus.contains("отвечает")) Color(0xFF75D6A0) else Muted, fontSize = 13.sp)
+            Text("Это отдельный музыкальный токен, не токен Яндекс ID. Он даёт приложению доступ к данным вашего музыкального аккаунта. Хранится локально в Android Keystore. Не отправляйте его в чат и не передавайте третьим лицам.", color = Muted, fontSize = 12.sp, lineHeight = 18.sp)
+            BasicTextField(
+                value = musicTokenInput,
+                onValueChange = { musicTokenInput = it },
+                singleLine = true,
+                visualTransformation = PasswordVisualTransformation(),
+                textStyle = androidx.compose.ui.text.TextStyle(color = Color.White, fontSize = 13.sp),
+                cursorBrush = Brush.linearGradient(listOf(Accent, Color.White)),
+                decorationBox = { inner ->
+                    Box(Modifier.fillMaxWidth().background(Color(0x33101018), RoundedCornerShape(12.dp)).padding(12.dp)) {
+                        if (musicTokenInput.isEmpty()) Text("Вставьте токен Яндекс Музыки", color = Muted, fontSize = 13.sp)
+                        inner()
+                    }
+                }
+            )
+            Button(onClick = { if (musicTokenInput.isNotBlank()) { onSaveMusicToken(musicTokenInput); musicTokenInput = "" } }, enabled = musicTokenInput.isNotBlank()) {
+                Text("Сохранить и проверить")
+            }
+            Button(onClick = onRemoveMusicToken) { Text("Удалить музыкальный токен") }
         }
         GlassCard {
             Text("Внешний вид", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
@@ -350,26 +627,52 @@ private fun SettingsScreen(authStatus: String, onConnect: () -> Unit, onDisconne
 }
 
 @Composable
-private fun MiniPlayer(onClick: () -> Unit) {
+private fun MiniPlayer(
+    playbackState: PlaybackUiState,
+    onClick: () -> Unit,
+    onTogglePlayback: () -> Unit
+) {
     Surface(color = Color(0x332D243B), shape = RoundedCornerShape(18.dp),
         modifier = Modifier.fillMaxWidth().border(1.dp, BorderGlass, RoundedCornerShape(18.dp)).clickable(onClick = onClick)) {
         Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
             Surface(color = Color(0x553F3155), shape = RoundedCornerShape(12.dp)) {
-                Icon(Icons.Rounded.Headphones, contentDescription = null, tint = Accent, modifier = Modifier.padding(10.dp))
+                if (!playbackState.artworkUrl.isNullOrBlank()) {
+                    AsyncImage(model = playbackState.artworkUrl, contentDescription = "Обложка трека",
+                        modifier = Modifier.size(44.dp), contentScale = ContentScale.Crop)
+                } else {
+                    Icon(Icons.Rounded.Headphones, contentDescription = null, tint = Accent, modifier = Modifier.padding(10.dp))
+                }
             }
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
-                Text("Плеер Nexura", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
-                Text("Ожидает подключения", color = Muted, fontSize = 11.sp)
+                Text(playbackState.title, color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, maxLines = 1)
+                Text(
+                    playbackState.error ?: playbackState.artist,
+                    color = if (playbackState.error != null) Accent else Muted,
+                    fontSize = 11.sp,
+                    maxLines = 1
+                )
             }
-            Icon(Icons.Rounded.PlayArrow, contentDescription = "Воспроизведение недоступно", tint = Muted, modifier = Modifier.size(25.dp))
+            IconButton(onClick = onTogglePlayback) {
+                Icon(
+                    if (playbackState.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                    contentDescription = if (playbackState.isPlaying) "Пауза" else "Воспроизвести",
+                    tint = Color.White,
+                    modifier = Modifier.size(25.dp)
+                )
+            }
         }
     }
 }
 
-
 @Composable
-private fun PlayerScreen() {
+private fun PlayerScreen(
+    playbackState: PlaybackUiState,
+    onTogglePlayback: () -> Unit,
+    onSkipPrevious: () -> Unit,
+    onSkipNext: () -> Unit,
+    onSeekTo: (Long) -> Unit
+) {
     Column(
         modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(22.dp),
@@ -385,33 +688,66 @@ private fun PlayerScreen() {
                 .border(1.dp, BorderGlass, RoundedCornerShape(30.dp)),
             contentAlignment = Alignment.Center
         ) {
-            Icon(Icons.Rounded.Headphones, contentDescription = null, tint = Color(0xCCFFFFFF), modifier = Modifier.size(82.dp))
+            if (!playbackState.artworkUrl.isNullOrBlank()) {
+                AsyncImage(model = playbackState.artworkUrl, contentDescription = "Обложка текущего трека",
+                    modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(30.dp)), contentScale = ContentScale.Crop)
+            } else {
+                Icon(Icons.Rounded.Headphones, contentDescription = null, tint = Color(0xCCFFFFFF), modifier = Modifier.size(82.dp))
+            }
         }
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text("Трек пока не выбран", color = Color.White, fontSize = 23.sp, fontWeight = FontWeight.Bold)
-            Text("Подключите каталог Яндекс Музыки", color = Muted, fontSize = 14.sp)
+            Text(playbackState.title, color = Color.White, fontSize = 23.sp, fontWeight = FontWeight.Bold)
+            Text(playbackState.artist, color = Muted, fontSize = 14.sp)
+            if (playbackState.error != null) {
+                Text(playbackState.error, color = Accent, fontSize = 12.sp)
+            }
         }
-        LinearProgressIndicator(
-            progress = { 0f },
-            modifier = Modifier.fillMaxWidth(),
-            color = Accent,
-            trackColor = Color(0x33FFFFFF)
+        Slider(
+            value = if (playbackState.durationMs > 0L)
+                (playbackState.currentPositionMs.toFloat() / playbackState.durationMs.toFloat()).coerceIn(0f, 1f)
+            else 0f,
+            onValueChange = { fraction ->
+                if (playbackState.durationMs > 0L) {
+                    onSeekTo((fraction * playbackState.durationMs).toLong())
+                }
+            },
+            enabled = playbackState.durationMs > 0L
         )
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text(formatTime(playbackState.currentPositionMs), color = Muted, fontSize = 11.sp)
+            Text(formatTime(playbackState.durationMs), color = Muted, fontSize = 11.sp)
+        }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = {}, enabled = false) {
-                Icon(Icons.Rounded.SkipPrevious, contentDescription = "Предыдущий трек", tint = Muted, modifier = Modifier.size(32.dp))
+            IconButton(onClick = onSkipPrevious) {
+                Icon(Icons.Rounded.SkipPrevious, contentDescription = "Предыдущий трек", tint = Color.White, modifier = Modifier.size(32.dp))
             }
-            Surface(color = Color(0x44FF4778), shape = CircleShape, modifier = Modifier.size(68.dp)) {
-                Icon(Icons.Rounded.PlayArrow, contentDescription = "Воспроизведение пока недоступно", tint = Color.White, modifier = Modifier.padding(16.dp).size(36.dp))
+            Surface(color = Color(0x44FF4778), shape = CircleShape, modifier = Modifier.size(68.dp).clickable(onClick = onTogglePlayback)) {
+                Icon(
+                    if (playbackState.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                    contentDescription = if (playbackState.isPlaying) "Пауза" else "Воспроизвести",
+                    tint = Color.White,
+                    modifier = Modifier.padding(16.dp).size(36.dp)
+                )
             }
-            IconButton(onClick = {}, enabled = false) {
-                Icon(Icons.Rounded.SkipNext, contentDescription = "Следующий трек", tint = Muted, modifier = Modifier.size(32.dp))
+            IconButton(onClick = onSkipNext) {
+                Icon(Icons.Rounded.SkipNext, contentDescription = "Следующий трек", tint = Color.White, modifier = Modifier.size(32.dp))
             }
         }
         GlassCard {
-            Text("Воспроизведение ещё не подключено", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
-            Text("Media3 уже добавлен. Для запуска музыки нужно подтвердить разрешённый способ получения потока от Яндекс Музыки. Защиту DRM мы обходить не будем.",
-                color = Muted, fontSize = 13.sp, lineHeight = 19.sp)
+            Text(
+                if (playbackState.isPlaying) "Воспроизведение активно"
+                else if (playbackState.isBuffering) "Подключаем аудиопоток…"
+                else "Готов к воспроизведению",
+                color = Color.White,
+                fontSize = 16.sp,
+                fontWeight = FontWeight.SemiBold
+            )
+            Text(
+                "Nexura использует только полный MP3-поток, который Яндекс вернул для вашего аккаунта. Превью и защищённые потоки не воспроизводятся.",
+                color = Muted,
+                fontSize = 13.sp,
+                lineHeight = 19.sp
+            )
         }
     }
 }
@@ -458,23 +794,17 @@ private fun QuickTile(title: String, icon: androidx.compose.ui.graphics.vector.I
 }
 
 
-private fun parseTrackResults(payload: com.google.gson.JsonObject): List<String> {
-    return try {
-        val result = payload.getAsJsonObject("result")
-        val trackResults = result?.getAsJsonObject("tracks")?.getAsJsonArray("results")
-            ?: result?.getAsJsonObject("library")?.getAsJsonArray("tracks")
-            ?: return emptyList()
-        trackResults.mapNotNull { element ->
-            val entry = element.asJsonObject
-            val track = entry.get("track")?.takeUnless { it.isJsonNull }?.asJsonObject ?: entry
-            val title = track.get("title")?.takeUnless { it.isJsonNull }?.asString ?: return@mapNotNull null
-            val artists = track.getAsJsonArray("artists")
-                ?.mapNotNull { artist -> artist.asJsonObject.get("name")?.takeUnless { it.isJsonNull }?.asString }
-                ?.joinToString(", ")
-                .orEmpty()
-            if (artists.isBlank()) title else "$title — $artists"
-        }.take(8)
-    } catch (_: Exception) {
-        emptyList()
-    }
+private fun formatTime(milliseconds: Long): String {
+    val totalSeconds = (milliseconds / 1000L).coerceAtLeast(0L)
+    val minutes = totalSeconds / 60L
+    val seconds = totalSeconds % 60L
+    return "%d:%02d".format(minutes, seconds)
 }
+
+private fun parsePlaylistResults(payload: com.google.gson.JsonObject): List<String> =
+    MusicJsonParser.playlists(payload).map { (kind, title) -> "$kind|$title" }
+
+private fun parseTrackResults(payload: com.google.gson.JsonObject): List<String> =
+    MusicJsonParser.tracks(payload).map { track ->
+        if (track.artists.isBlank()) track.title else "${track.title} — ${track.artists}"
+    }.take(8)

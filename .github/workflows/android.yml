@@ -2,7 +2,7 @@ name: Android build
 
 on:
   push:
-    branches: [ main ]
+    branches: [ main, "feature/**" ]
   pull_request:
     branches: [ main ]
   workflow_dispatch:
@@ -47,6 +47,8 @@ jobs:
           fi
       - name: Print Android signing SHA-256
         run: ./gradlew --no-daemon :app:signingReport
+      - name: Run unit tests
+        run: ./gradlew --no-daemon testDebugUnitTest
       - name: Build debug APK
         run: ./gradlew --no-daemon assembleDebug
       - name: Upload debug APK
