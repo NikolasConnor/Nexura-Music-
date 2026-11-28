@@ -189,6 +189,7 @@ class MainActivity : ComponentActivity() {
                     onLoadLibrary = { musicRepository.likedTracks() },
                     onLoadPlaylists = { musicRepository.playlists() },
                     onLoadPlaylistTracks = { kind -> musicRepository.playlistTracks(kind) },
+                    onToggleLike = { track, liked -> musicRepository.setTrackLiked(track.id, liked) },
                     playbackState = playbackUiState.value,
                     onPlayTrack = { tracks, index -> playQueue(tracks, index) },
                     onTogglePlayback = { playbackController.togglePlayback() },
@@ -277,7 +278,7 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-private fun NexuraMusicApp(authStatus: String, musicTokenStatus: String, onSaveMusicToken: (String) -> Unit, onRemoveMusicToken: () -> Unit, onSearch: suspend (String, Int) -> MusicResult, onLoadLibrary: suspend () -> MusicResult, onLoadPlaylists: suspend () -> MusicResult, onLoadPlaylistTracks: suspend (String) -> MusicResult, playbackState: PlaybackUiState, onPlayTrack: (List<MusicTrack>, Int) -> Unit, onTogglePlayback: () -> Unit, onSkipNext: () -> Unit, onSkipPrevious: () -> Unit, onSeekTo: (Long) -> Unit, onDisconnect: () -> Unit, onConnect: () -> Unit) {
+private fun NexuraMusicApp(authStatus: String, musicTokenStatus: String, onSaveMusicToken: (String) -> Unit, onRemoveMusicToken: () -> Unit, onSearch: suspend (String, Int) -> MusicResult, onLoadLibrary: suspend () -> MusicResult, onLoadPlaylists: suspend () -> MusicResult, onLoadPlaylistTracks: suspend (String) -> MusicResult, onToggleLike: suspend (MusicTrack, Boolean) -> MusicResult, playbackState: PlaybackUiState, onPlayTrack: (List<MusicTrack>, Int) -> Unit, onTogglePlayback: () -> Unit, onSkipNext: () -> Unit, onSkipPrevious: () -> Unit, onSeekTo: (Long) -> Unit, onDisconnect: () -> Unit, onConnect: () -> Unit) {
     var selected by rememberSaveable { mutableStateOf(Tab.HOME) }
     var query by rememberSaveable { mutableStateOf("") }
 
@@ -293,8 +294,8 @@ private fun NexuraMusicApp(authStatus: String, musicTokenStatus: String, onSaveM
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 when (selected) {
                     Tab.HOME -> HomeScreen(onSearch = { selected = Tab.SEARCH }, onLibrary = { selected = Tab.LIBRARY })
-                    Tab.SEARCH -> SearchScreen(query = query, onQuery = { query = it }, onSearch = onSearch, onPlayTrack = onPlayTrack)
-                    Tab.LIBRARY -> LibraryScreen(onLoad = onLoadLibrary, onLoadPlaylists = onLoadPlaylists, onLoadPlaylistTracks = onLoadPlaylistTracks, onPlayTrack = onPlayTrack)
+                    Tab.SEARCH -> SearchScreen(query = query, onQuery = { query = it }, onSearch = onSearch, onPlayTrack = onPlayTrack, onToggleLike = onToggleLike)
+                    Tab.LIBRARY -> LibraryScreen(onLoad = onLoadLibrary, onLoadPlaylists = onLoadPlaylists, onLoadPlaylistTracks = onLoadPlaylistTracks, onPlayTrack = onPlayTrack, onToggleLike = onToggleLike)
                     Tab.PLAYER -> PlayerScreen(playbackState, onTogglePlayback, onSkipPrevious, onSkipNext, onSeekTo)
                     Tab.SETTINGS -> SettingsScreen(authStatus = authStatus, musicTokenStatus = musicTokenStatus, onSaveMusicToken = onSaveMusicToken, onRemoveMusicToken = onRemoveMusicToken, onConnect = onConnect, onDisconnect = onDisconnect)
                 }
@@ -360,11 +361,12 @@ private fun HomeScreen(onSearch: () -> Unit, onLibrary: () -> Unit) {
 }
 
 @Composable
-private fun SearchScreen(query: String, onQuery: (String) -> Unit, onSearch: suspend (String, Int) -> MusicResult, onPlayTrack: (List<MusicTrack>, Int) -> Unit) {
+private fun SearchScreen(query: String, onQuery: (String) -> Unit, onSearch: suspend (String, Int) -> MusicResult, onPlayTrack: (List<MusicTrack>, Int) -> Unit, onToggleLike: suspend (MusicTrack, Boolean) -> MusicResult) {
     var searchMessage by rememberSaveable { mutableStateOf("Введите запрос и выполните поиск по каталогу.") }
     var results by remember { mutableStateOf(emptyList<MusicTrack>()) }
     var searching by rememberSaveable { mutableStateOf(false) }
     var page by rememberSaveable { mutableStateOf(0) }
+    var likeMessage by rememberSaveable { mutableStateOf("") }
     val searchScope = androidx.compose.runtime.rememberCoroutineScope()
     fun loadPage(targetPage: Int) {
         searchScope.launch {
@@ -407,6 +409,7 @@ private fun SearchScreen(query: String, onQuery: (String) -> Unit, onSearch: sus
             Text(if (query.isBlank()) "Ищите любимую музыку" else "Запрос: $query",
                 color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
             Text(searchMessage, color = Muted, fontSize = 13.sp, lineHeight = 19.sp)
+            if (likeMessage.isNotBlank()) Text(likeMessage, color = Accent, fontSize = 12.sp)
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Button(onClick = { loadPage(page - 1) }, enabled = page > 0 && !searching) { Text("Назад") }
                 Text("Страница ${page + 1}", color = Muted, fontSize = 12.sp)
@@ -424,9 +427,20 @@ private fun SearchScreen(query: String, onQuery: (String) -> Unit, onSearch: sus
                         modifier = Modifier.size(52.dp),
                         contentScale = ContentScale.Crop
                     )
-                    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                         Text(track.title, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
                         Text(track.artists.ifBlank { "Исполнитель не указан" }, color = Muted, fontSize = 12.sp)
+                    }
+                    IconButton(onClick = {
+                        searchScope.launch {
+                            likeMessage = "Сохраняем в избранное…"
+                            likeMessage = when (val result = onToggleLike(track, true)) {
+                                is MusicResult.Success -> "Добавлено в избранное"
+                                is MusicResult.Failure -> result.message
+                            }
+                        }
+                    }) {
+                        Icon(Icons.Rounded.Favorite, contentDescription = "Добавить в избранное", tint = Accent)
                     }
                 }
             }
@@ -439,7 +453,8 @@ private fun LibraryScreen(
     onLoad: suspend () -> MusicResult,
     onLoadPlaylists: suspend () -> MusicResult,
     onLoadPlaylistTracks: suspend (String) -> MusicResult,
-    onPlayTrack: (List<MusicTrack>, Int) -> Unit
+    onPlayTrack: (List<MusicTrack>, Int) -> Unit,
+    onToggleLike: suspend (MusicTrack, Boolean) -> MusicResult
 ) {
     var message by rememberSaveable { mutableStateOf("Загружаем избранное…") }
     var items by remember { mutableStateOf(emptyList<MusicTrack>()) }
@@ -492,9 +507,22 @@ private fun LibraryScreen(
                 ) {
                     AsyncImage(model = track.artworkUrl, contentDescription = "Обложка ${track.title}",
                         modifier = Modifier.size(52.dp), contentScale = ContentScale.Crop)
-                    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                         Text(track.title, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
                         Text(track.artists.ifBlank { "Исполнитель не указан" }, color = Muted, fontSize = 12.sp)
+                    }
+                    IconButton(onClick = {
+                        scope.launch {
+                            when (val result = onToggleLike(track, false)) {
+                                is MusicResult.Success -> {
+                                    items = items.filterNot { it.id == track.id }
+                                    message = "Трек удалён из избранного"
+                                }
+                                is MusicResult.Failure -> message = result.message
+                            }
+                        }
+                    }) {
+                        Icon(Icons.Rounded.Favorite, contentDescription = "Убрать из избранного", tint = Accent)
                     }
                 }
             }
