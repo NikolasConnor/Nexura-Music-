@@ -25,6 +25,13 @@ interface YandexMusicApi {
         @Header("Authorization") authorization: String
     ): JsonObject
 
+    /** Resolve short liked-track references into full catalog track objects. */
+    @GET("tracks")
+    suspend fun tracks(
+        @Header("Authorization") authorization: String,
+        @Query("track-ids") trackIds: String
+    ): JsonObject
+
     @GET("users/{userId}/likes/tracks")
     suspend fun likedTracks(
         @Header("Authorization") authorization: String,
