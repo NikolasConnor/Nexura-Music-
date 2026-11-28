@@ -200,6 +200,7 @@ class MainActivity : ComponentActivity() {
                     },
                     onSearch = { query, page -> musicRepository.search(query, page) },
                     onLoadLibrary = { musicRepository.likedTracks() },
+                    onRefreshLibrary = { musicRepository.refreshLibraryCache() },
                     onLoadPlaylists = { musicRepository.playlists() },
                     onLoadPlaylistTracks = { kind -> musicRepository.playlistTracks(kind) },
                     onToggleLike = { track, liked -> musicRepository.setTrackLiked(track.id, liked) },
@@ -293,7 +294,7 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-private fun NexuraMusicApp(authStatus: String, currentTrackId: String, onLoadLyrics: suspend (String) -> MusicLyricsResult, musicTokenStatus: String, onSaveMusicToken: (String) -> Unit, onRemoveMusicToken: () -> Unit, onSearch: suspend (String, Int) -> MusicResult, onLoadLibrary: suspend () -> MusicResult, onLoadPlaylists: suspend () -> MusicResult, onLoadPlaylistTracks: suspend (String) -> MusicResult, onToggleLike: suspend (MusicTrack, Boolean) -> MusicResult, playbackState: PlaybackUiState, onPlayTrack: (List<MusicTrack>, Int) -> Unit, onTogglePlayback: () -> Unit, onSkipNext: () -> Unit, onSkipPrevious: () -> Unit, onSeekTo: (Long) -> Unit, onDisconnect: () -> Unit, onConnect: () -> Unit) {
+private fun NexuraMusicApp(authStatus: String, currentTrackId: String, onLoadLyrics: suspend (String) -> MusicLyricsResult, musicTokenStatus: String, onSaveMusicToken: (String) -> Unit, onRemoveMusicToken: () -> Unit, onSearch: suspend (String, Int) -> MusicResult, onLoadLibrary: suspend () -> MusicResult, onRefreshLibrary: suspend () -> Unit, onLoadPlaylists: suspend () -> MusicResult, onLoadPlaylistTracks: suspend (String) -> MusicResult, onToggleLike: suspend (MusicTrack, Boolean) -> MusicResult, playbackState: PlaybackUiState, onPlayTrack: (List<MusicTrack>, Int) -> Unit, onTogglePlayback: () -> Unit, onSkipNext: () -> Unit, onSkipPrevious: () -> Unit, onSeekTo: (Long) -> Unit, onDisconnect: () -> Unit, onConnect: () -> Unit) {
     var selected by rememberSaveable { mutableStateOf(Tab.HOME) }
     var query by rememberSaveable { mutableStateOf("") }
 
@@ -310,7 +311,7 @@ private fun NexuraMusicApp(authStatus: String, currentTrackId: String, onLoadLyr
                 when (selected) {
                     Tab.HOME -> HomeScreen(onSearch = { selected = Tab.SEARCH }, onLibrary = { selected = Tab.LIBRARY })
                     Tab.SEARCH -> SearchScreen(query = query, onQuery = { query = it }, onSearch = onSearch, onPlayTrack = onPlayTrack, onToggleLike = onToggleLike)
-                    Tab.LIBRARY -> LibraryScreen(onLoad = onLoadLibrary, onLoadPlaylists = onLoadPlaylists, onLoadPlaylistTracks = onLoadPlaylistTracks, onPlayTrack = onPlayTrack, onToggleLike = onToggleLike)
+                    Tab.LIBRARY -> LibraryScreen(onLoad = onLoadLibrary, onRefresh = onRefreshLibrary, onLoadPlaylists = onLoadPlaylists, onLoadPlaylistTracks = onLoadPlaylistTracks, onPlayTrack = onPlayTrack, onToggleLike = onToggleLike)
                     Tab.PLAYER -> PlayerScreen(playbackState, currentTrackId, onLoadLyrics, onTogglePlayback, onSkipPrevious, onSkipNext, onSeekTo)
                     Tab.SETTINGS -> SettingsScreen(authStatus = authStatus, musicTokenStatus = musicTokenStatus, onSaveMusicToken = onSaveMusicToken, onRemoveMusicToken = onRemoveMusicToken, onConnect = onConnect, onDisconnect = onDisconnect)
                 }
@@ -461,6 +462,7 @@ private fun SearchScreen(query: String, onQuery: (String) -> Unit, onSearch: sus
 @Composable
 private fun LibraryScreen(
     onLoad: suspend () -> MusicResult,
+    onRefresh: suspend () -> Unit,
     onLoadPlaylists: suspend () -> MusicResult,
     onLoadPlaylistTracks: suspend (String) -> MusicResult,
     onPlayTrack: (List<MusicTrack>, Int) -> Unit,
@@ -502,7 +504,7 @@ private fun LibraryScreen(
 
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(18.dp)) {
         Text("Моя музыка", color = Color.White, fontSize = 30.sp, fontWeight = FontWeight.Bold)
-        Button(onClick = { scope.launch { refreshLibrary() } }, enabled = !loading) {
+        Button(onClick = { scope.launch { onRefresh(); refreshLibrary() } }, enabled = !loading) {
             Text(if (loading) "Обновляем…" else "Обновить библиотеку")
         }
         GlassCard {
