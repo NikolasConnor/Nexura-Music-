@@ -23,10 +23,10 @@ YANDEX_CLIENT_ID=your_public_yandex_oauth_client_id
 
 The client ID is public configuration, not a secret. Never commit a client secret or access token. The app does not need or accept a client secret in its APK.
 
-For command-line builds, install Gradle 8.13 and run:
+For command-line builds, use the checked-in Gradle wrapper:
 
 ```bash
-gradle assembleDebug
+./gradlew assembleDebug
 ```
 
 GitHub Actions also builds a debug APK on pushes to `main` and publishes it as the `nexura-music-debug` artifact when the build succeeds.
