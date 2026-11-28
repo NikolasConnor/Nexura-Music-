@@ -22,7 +22,8 @@ sealed interface MusicStreamResult {
 class MusicRepository(
     private val api: YandexMusicApi,
     private val identityApi: YandexIdentityApi,
-    private val tokenVault: TokenVault
+    private val tokenVault: TokenVault,
+    private val cache: MusicCache
 ) {
     /** Confirms Yandex ID identity only; it is never reused as a Music API credential. */
     suspend fun verifyConnection(): MusicResult {
@@ -62,6 +63,9 @@ class MusicRepository(
     suspend fun likedTracks(): MusicResult {
         val token = tokenVault.readMusicToken()
             ?: return MusicResult.Failure("Подключите отдельный токен Яндекс Музыки в настройках")
+        cache.read("liked_tracks", 10 * 60 * 1000L)?.let { return MusicResult.Success(it) }
+        cache.read("playlists", 30 * 60 * 1000L)?.let { return MusicResult.Success(it) }
+        cache.read("playlist_tracks_$kind", 30 * 60 * 1000L)?.let { return MusicResult.Success(it) }
         val auth = authorization(token)
         return try {
             val account = api.accountStatus(auth)
@@ -87,9 +91,11 @@ class MusicRepository(
             }.distinct()
 
             if (trackIds.isEmpty()) {
-                return MusicResult.Success(JsonObject().apply {
+                val empty = JsonObject().apply {
                     add("result", JsonObject().apply { add("tracks", JsonArray()) })
-                })
+                }
+                cache.write("liked_tracks", empty)
+                return MusicResult.Success(empty)
             }
 
             val fullTracks = JsonArray()
@@ -108,9 +114,11 @@ class MusicRepository(
                     ?: return MusicResult.Failure("Получены ID избранных треков, но API вернул неожиданный формат метаданных.")
                 resolved.forEach { fullTracks.add(it) }
             }
-            MusicResult.Success(JsonObject().apply {
+            val payload = JsonObject().apply {
                 add("result", JsonObject().apply { add("tracks", JsonObject().apply { add("results", fullTracks) }) })
-            })
+            }
+            cache.write("liked_tracks", payload)
+            MusicResult.Success(payload)
         } catch (error: Exception) {
             MusicResult.Failure(musicError(error))
         }
@@ -129,6 +137,7 @@ class MusicRepository(
                 ?: return MusicResult.Failure("Музыкальный API не вернул ID аккаунта.")
             val response = if (liked) api.likeTrack(auth, userId, trackId)
                 else api.unlikeTrack(auth, userId, trackId)
+            cache.remove("liked_tracks")
             MusicResult.Success(response)
         } catch (error: Exception) {
             MusicResult.Failure(musicError(error))
@@ -145,7 +154,9 @@ class MusicRepository(
             val userId = accountObject?.get("uid")?.primitiveText()
                 ?: accountObject?.get("user_id")?.primitiveText()
                 ?: return MusicResult.Failure("Музыкальный API не вернул ID аккаунта.")
-            MusicResult.Success(api.userPlaylists(auth, userId))
+            val payload = api.userPlaylists(auth, userId)
+            cache.write("playlists", payload)
+            MusicResult.Success(payload)
         } catch (error: Exception) {
             MusicResult.Failure(musicError(error))
         }
@@ -174,9 +185,11 @@ class MusicRepository(
                     else fullTracks.add(item)
                 }
             }
-            MusicResult.Success(JsonObject().apply {
+            val payload = JsonObject().apply {
                 add("result", JsonObject().apply { add("tracks", JsonObject().apply { add("results", fullTracks) }) })
-            })
+            }
+            cache.write("playlist_tracks_$kind", payload)
+            MusicResult.Success(payload)
         } catch (error: Exception) {
             MusicResult.Failure(musicError(error))
         }
