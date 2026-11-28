@@ -7,6 +7,10 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.lifecycle.lifecycleScope
 import com.nexura.music.data.TokenVault
 import com.nexura.music.data.MusicRepository
+import com.nexura.music.data.MusicCache
+import com.nexura.music.data.MusicLyricsResult
+import com.nexura.music.data.LyricLine
+import com.nexura.music.data.LyricsParser
 import com.nexura.music.data.MusicServiceFactory
 import com.nexura.music.data.MusicResult
 import com.nexura.music.data.MusicJsonParser
@@ -38,6 +42,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -104,6 +110,8 @@ private enum class Tab(val title: String) {
 class MainActivity : ComponentActivity() {
     private lateinit var tokenVault: TokenVault
     private lateinit var musicRepository: MusicRepository
+    private lateinit var musicCache: MusicCache
+    private val currentTrackIdState = mutableStateOf("")
     private lateinit var playbackController: PlaybackController
     private val playbackUiState = mutableStateOf(PlaybackUiState())
     private var playbackQueue: List<MusicTrack> = emptyList()
@@ -114,7 +122,8 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         val yandexAuthSdk = YandexAuthSdk.create(YandexAuthOptions(this))
         tokenVault = TokenVault(applicationContext)
-        musicRepository = MusicRepository(MusicServiceFactory.create(), MusicServiceFactory.createIdentity(), tokenVault)
+        musicCache = MusicCache(applicationContext)
+        musicRepository = MusicRepository(MusicServiceFactory.create(), MusicServiceFactory.createIdentity(), tokenVault, musicCache)
         playbackController = PlaybackController(
             this,
             onStateChanged = { state -> playbackUiState.value = state },
@@ -164,10 +173,13 @@ class MainActivity : ComponentActivity() {
                 }
                 NexuraMusicApp(
                     authStatus = authStatus,
+                    currentTrackId = currentTrackIdState.value,
+                    onLoadLyrics = { trackId -> musicRepository.lyrics(trackId) },
                     musicTokenStatus = musicTokenStatus,
                     onSaveMusicToken = { rawToken ->
                         lifecycleScope.launch {
                             try {
+                                musicCache.clear()
                                 tokenVault.saveMusicToken(rawToken.trim())
                                 musicTokenStatus = "Токен сохранён · проверяем доступ…"
                                 musicTokenStatus = when (val result = musicRepository.verifyMusicAccess()) {
@@ -182,6 +194,7 @@ class MainActivity : ComponentActivity() {
                     onRemoveMusicToken = {
                         lifecycleScope.launch {
                             tokenVault.clearMusicToken()
+                            musicCache.clear()
                             musicTokenStatus = "Музыкальный токен удалён с устройства"
                         }
                     },
@@ -225,6 +238,7 @@ class MainActivity : ComponentActivity() {
     private fun playCurrentQueueTrack() {
         val track = playbackQueue.getOrNull(playbackQueueIndex) ?: return
         val requestId = ++playbackRequestId
+        currentTrackIdState.value = track.id
         playbackController.stop()
         playbackUiState.value = PlaybackUiState(
             title = track.title,
@@ -279,7 +293,7 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-private fun NexuraMusicApp(authStatus: String, musicTokenStatus: String, onSaveMusicToken: (String) -> Unit, onRemoveMusicToken: () -> Unit, onSearch: suspend (String, Int) -> MusicResult, onLoadLibrary: suspend () -> MusicResult, onLoadPlaylists: suspend () -> MusicResult, onLoadPlaylistTracks: suspend (String) -> MusicResult, onToggleLike: suspend (MusicTrack, Boolean) -> MusicResult, playbackState: PlaybackUiState, onPlayTrack: (List<MusicTrack>, Int) -> Unit, onTogglePlayback: () -> Unit, onSkipNext: () -> Unit, onSkipPrevious: () -> Unit, onSeekTo: (Long) -> Unit, onDisconnect: () -> Unit, onConnect: () -> Unit) {
+private fun NexuraMusicApp(authStatus: String, currentTrackId: String, onLoadLyrics: suspend (String) -> MusicLyricsResult, musicTokenStatus: String, onSaveMusicToken: (String) -> Unit, onRemoveMusicToken: () -> Unit, onSearch: suspend (String, Int) -> MusicResult, onLoadLibrary: suspend () -> MusicResult, onLoadPlaylists: suspend () -> MusicResult, onLoadPlaylistTracks: suspend (String) -> MusicResult, onToggleLike: suspend (MusicTrack, Boolean) -> MusicResult, playbackState: PlaybackUiState, onPlayTrack: (List<MusicTrack>, Int) -> Unit, onTogglePlayback: () -> Unit, onSkipNext: () -> Unit, onSkipPrevious: () -> Unit, onSeekTo: (Long) -> Unit, onDisconnect: () -> Unit, onConnect: () -> Unit) {
     var selected by rememberSaveable { mutableStateOf(Tab.HOME) }
     var query by rememberSaveable { mutableStateOf("") }
 
@@ -297,7 +311,7 @@ private fun NexuraMusicApp(authStatus: String, musicTokenStatus: String, onSaveM
                     Tab.HOME -> HomeScreen(onSearch = { selected = Tab.SEARCH }, onLibrary = { selected = Tab.LIBRARY })
                     Tab.SEARCH -> SearchScreen(query = query, onQuery = { query = it }, onSearch = onSearch, onPlayTrack = onPlayTrack, onToggleLike = onToggleLike)
                     Tab.LIBRARY -> LibraryScreen(onLoad = onLoadLibrary, onLoadPlaylists = onLoadPlaylists, onLoadPlaylistTracks = onLoadPlaylistTracks, onPlayTrack = onPlayTrack, onToggleLike = onToggleLike)
-                    Tab.PLAYER -> PlayerScreen(playbackState, onTogglePlayback, onSkipPrevious, onSkipNext, onSeekTo)
+                    Tab.PLAYER -> PlayerScreen(playbackState, currentTrackId, onLoadLyrics, onTogglePlayback, onSkipPrevious, onSkipNext, onSeekTo)
                     Tab.SETTINGS -> SettingsScreen(authStatus = authStatus, musicTokenStatus = musicTokenStatus, onSaveMusicToken = onSaveMusicToken, onRemoveMusicToken = onRemoveMusicToken, onConnect = onConnect, onDisconnect = onDisconnect)
                 }
             }
@@ -333,11 +347,8 @@ private fun HomeScreen(onSearch: () -> Unit, onLibrary: () -> Unit) {
         }
         item {
             GlassCard {
-                Text("ВАША МУЗЫКА", color = Accent, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
-                Spacer(Modifier.height(18.dp))
-                Text("Ваша музыка рядом", color = Color.White, fontSize = 21.sp, fontWeight = FontWeight.SemiBold)
-                Spacer(Modifier.height(7.dp))
-                Text("Откройте избранное или плейлисты — библиотека синхронизируется с вашим аккаунтом.",
+                Text("Твоя коллекция", color = Color.White, fontSize = 21.sp, fontWeight = FontWeight.SemiBold)
+                Text("Избранное и плейлисты всегда под рукой. Библиотека открывается из локального кэша и обновляется при необходимости.",
                     color = Muted, fontSize = 13.sp, lineHeight = 19.sp)
             }
         }
@@ -351,10 +362,8 @@ private fun HomeScreen(onSearch: () -> Unit, onLibrary: () -> Unit) {
         }
         item {
             GlassCard {
-                Text("ПЕРВЫЙ ЗАПУСК", color = Accent, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
-                Spacer(Modifier.height(8.dp))
-                Text("Каталог и воспроизведение", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
-                Text("Ищите треки, открывайте плейлисты и слушайте доступные полные потоки в плеере Nexura.",
+                Text("Слушай без лишних ожиданий", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+                Text("Обложки и данные библиотеки сохраняются на устройстве, чтобы повторные открытия были быстрее.",
                     color = Muted, fontSize = 13.sp, lineHeight = 19.sp)
             }
         }
@@ -668,11 +677,37 @@ private fun MiniPlayer(
 @Composable
 private fun PlayerScreen(
     playbackState: PlaybackUiState,
+    currentTrackId: String,
+    onLoadLyrics: suspend (String) -> MusicLyricsResult,
     onTogglePlayback: () -> Unit,
     onSkipPrevious: () -> Unit,
     onSkipNext: () -> Unit,
     onSeekTo: (Long) -> Unit
-) {
+ ) {
+    var lyricLines by remember { mutableStateOf(emptyList<LyricLine>()) }
+    var lyricsMessage by rememberSaveable { mutableStateOf("Текст песни появится здесь.") }
+    val lyricsScope = androidx.compose.runtime.rememberCoroutineScope()
+    val lyricsListState = rememberLazyListState()
+    LaunchedEffect(currentTrackId) {
+        lyricLines = emptyList()
+        if (currentTrackId.isBlank()) {
+            lyricsMessage = "Запусти трек, чтобы найти его текст."
+        } else {
+            lyricsMessage = "Ищем текст песни…"
+            when (val result = onLoadLyrics(currentTrackId)) {
+                is MusicLyricsResult.Success -> {
+                    lyricLines = result.lines
+                    lyricsMessage = if (result.lines.any { it.timeMs != null }) "Текст синхронизирован с музыкой"
+                        else "Текст без временных меток"
+                }
+                is MusicLyricsResult.Failure -> lyricsMessage = result.message
+            }
+        }
+    }
+    val activeLyric = LyricsParser.activeLine(lyricLines, playbackState.currentPositionMs)
+    LaunchedEffect(activeLyric) {
+        if (activeLyric >= 0) lyricsListState.animateScrollToItem(activeLyric)
+    }
     Column(
         modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(22.dp),
@@ -731,6 +766,28 @@ private fun PlayerScreen(
             }
             IconButton(onClick = onSkipNext) {
                 Icon(Icons.Rounded.SkipNext, contentDescription = "Следующий трек", tint = Color.White, modifier = Modifier.size(32.dp))
+            }
+        }
+        GlassCard {
+            Text("Текст песни", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+            Text(lyricsMessage, color = Muted, fontSize = 12.sp)
+            if (lyricLines.isNotEmpty()) {
+                LazyColumn(
+                    state = lyricsListState,
+                    modifier = Modifier.fillMaxWidth().height(220.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    items(lyricLines.size) { index ->
+                        val line = lyricLines[index]
+                        Text(
+                            line.text,
+                            color = if (index == activeLyric) Color.White else Muted,
+                            fontSize = if (index == activeLyric) 17.sp else 14.sp,
+                            fontWeight = if (index == activeLyric) FontWeight.Bold else FontWeight.Medium,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                }
             }
         }
         GlassCard {
