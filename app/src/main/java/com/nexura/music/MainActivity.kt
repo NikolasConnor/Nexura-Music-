@@ -9,6 +9,7 @@ import com.nexura.music.data.TokenVault
 import com.nexura.music.data.MusicRepository
 import com.nexura.music.data.MusicServiceFactory
 import com.nexura.music.data.MusicResult
+import com.nexura.music.data.MusicJsonParser
 import com.yandex.authsdk.YandexAuthSdk
 import com.yandex.authsdk.YandexAuthOptions
 import com.yandex.authsdk.YandexAuthLoginOptions
@@ -591,45 +592,11 @@ private fun QuickTile(title: String, icon: androidx.compose.ui.graphics.vector.I
 }
 
 
-private fun parsePlaylistResults(payload: com.google.gson.JsonObject): List<String> {
-    return try {
-        val result = payload.get("result")?.takeUnless { it.isJsonNull } ?: return emptyList()
-        val entries = when {
-            result.isJsonArray -> result.asJsonArray
-            result.isJsonObject -> result.asJsonObject.getAsJsonArray("playlists")
-                ?: result.asJsonObject.getAsJsonArray("results")
-                ?: return emptyList()
-            else -> return emptyList()
-        }
-        entries.mapNotNull { element ->
-            if (!element.isJsonObject) return@mapNotNull null
-            val playlist = element.asJsonObject
-            val kind = playlist.get("kind")?.takeUnless { it.isJsonNull }?.asString ?: return@mapNotNull null
-            val title = playlist.get("title")?.takeUnless { it.isJsonNull }?.asString ?: "Плейлист"
-            "$kind|$title"
-        }
-    } catch (_: Exception) {
-        emptyList()
-    }
-}
+private fun parsePlaylistResults(payload: com.google.gson.JsonObject): List<String> =
+    MusicJsonParser.playlists(payload).map { (kind, title) -> "$kind|$title" }
 
-private fun parseTrackResults(payload: com.google.gson.JsonObject): List<String> {
-    return try {
-        val result = payload.getAsJsonObject("result")
-        val trackResults = result?.getAsJsonObject("tracks")?.getAsJsonArray("results")
-            ?: result?.getAsJsonObject("library")?.getAsJsonArray("tracks")
-            ?: return emptyList()
-        trackResults.mapNotNull { element ->
-            val entry = element.asJsonObject
-            val track = entry.get("track")?.takeUnless { it.isJsonNull }?.asJsonObject ?: entry
-            val title = track.get("title")?.takeUnless { it.isJsonNull }?.asString ?: return@mapNotNull null
-            val artists = track.getAsJsonArray("artists")
-                ?.mapNotNull { artist -> artist.asJsonObject.get("name")?.takeUnless { it.isJsonNull }?.asString }
-                ?.joinToString(", ")
-                .orEmpty()
-            if (artists.isBlank()) title else "$title — $artists"
-        }.take(8)
-    } catch (_: Exception) {
-        emptyList()
-    }
+private fun parseTrackResults(payload: com.google.gson.JsonObject): List<String> =
+    MusicJsonParser.tracks(payload).map { track ->
+        if (track.artists.isBlank()) track.title else "${track.title} — ${track.artists}"
+    }.take(8)
 }
