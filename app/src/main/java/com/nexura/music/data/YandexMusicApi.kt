@@ -30,7 +30,7 @@ interface YandexMusicApi {
     @GET("account/status")
     suspend fun accountStatus(
         @Header("Authorization") authorization: String
-    ): JsonObject
+    ): JsonElement
 
     /** Modern API contract: POST form fields, one track-ids value per item. */
     @FormUrlEncoded
