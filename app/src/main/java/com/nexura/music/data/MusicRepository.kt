@@ -276,7 +276,7 @@ class MusicRepository(
                 ?: return MusicStreamResult.Failure("Яндекс не предоставил полный MP3-поток. Проверьте подписку и доступность трека. Превью и защищённые потоки не используются.")
 
             val infoUrl = variant.get("downloadInfoUrl")?.takeIf { it.isJsonPrimitive }?.asString
-                ?.takeIf { it.startsWith("https://") }
+                ?.takeIf(StreamUrlPolicy::isTrustedDownloadInfoUrl)
                 ?: return MusicStreamResult.Failure("Яндекс не вернул ссылку на данные потока.")
             val xml = api.downloadInfoXml(infoUrl).string()
             val info = parseDownloadInfo(xml)
@@ -285,7 +285,7 @@ class MusicRepository(
             val path = info["path"].orEmpty()
             val timestamp = info["ts"].orEmpty()
             val salt = info["s"].orEmpty()
-            if (!(host == "yandex.net" || host.endsWith(".yandex.net")) ||
+            if (!StreamUrlPolicy.isTrustedHost(host) ||
                 !path.startsWith("/") || timestamp.isBlank() || salt.isBlank()
             ) {
                 return MusicStreamResult.Failure("Яндекс вернул некорректные параметры аудиопотока.")
