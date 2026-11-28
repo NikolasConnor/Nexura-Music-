@@ -123,6 +123,7 @@ class MainActivity : ComponentActivity() {
                 NexuraMusicApp(
                     authStatus = authStatus,
                     onSearch = { query -> musicRepository.search(query) },
+                    onLoadLibrary = { musicRepository.likedTracks() },
                     onDisconnect = {
                         lifecycleScope.launch {
                             tokenVault.clear()
@@ -150,7 +151,7 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-private fun NexuraMusicApp(authStatus: String, onSearch: suspend (String) -> MusicResult, onDisconnect: () -> Unit, onConnect: () -> Unit) {
+private fun NexuraMusicApp(authStatus: String, onSearch: suspend (String) -> MusicResult, onLoadLibrary: suspend () -> MusicResult, onDisconnect: () -> Unit, onConnect: () -> Unit) {
     var selected by rememberSaveable { mutableStateOf(Tab.HOME) }
     var query by rememberSaveable { mutableStateOf("") }
 
@@ -167,7 +168,7 @@ private fun NexuraMusicApp(authStatus: String, onSearch: suspend (String) -> Mus
                 when (selected) {
                     Tab.HOME -> HomeScreen(onSearch = { selected = Tab.SEARCH })
                     Tab.SEARCH -> SearchScreen(query = query, onQuery = { query = it }, onSearch = onSearch)
-                    Tab.LIBRARY -> LibraryScreen(onLoad = { musicRepository.likedTracks() })
+                    Tab.LIBRARY -> LibraryScreen(onLoad = onLoadLibrary)
                     Tab.PLAYER -> PlayerScreen()
                     Tab.SETTINGS -> SettingsScreen(authStatus = authStatus, onConnect = onConnect, onDisconnect = onDisconnect)
                 }
