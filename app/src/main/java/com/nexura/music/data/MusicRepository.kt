@@ -92,6 +92,53 @@ class MusicRepository(
         }
     }
 
+    suspend fun playlists(): MusicResult {
+        val token = tokenVault.readMusicToken()
+            ?: return MusicResult.Failure("Подключите отдельный токен Яндекс Музыки в настройках")
+        val auth = authorization(token)
+        return try {
+            val account = api.accountStatus(auth)
+            val accountObject = account.getAsJsonObject("result")?.getAsJsonObject("account")
+            val userId = accountObject?.get("uid")?.primitiveText()
+                ?: accountObject?.get("user_id")?.primitiveText()
+                ?: return MusicResult.Failure("Музыкальный API не вернул ID аккаунта.")
+            MusicResult.Success(api.userPlaylists(auth, userId))
+        } catch (error: Exception) {
+            MusicResult.Failure(musicError(error))
+        }
+    }
+
+    suspend fun playlistTracks(kind: String): MusicResult {
+        if (kind.isBlank()) return MusicResult.Failure("Не указан идентификатор плейлиста")
+        val token = tokenVault.readMusicToken()
+            ?: return MusicResult.Failure("Подключите отдельный токен Яндекс Музыки в настройках")
+        val auth = authorization(token)
+        return try {
+            val account = api.accountStatus(auth)
+            val accountObject = account.getAsJsonObject("result")?.getAsJsonObject("account")
+            val userId = accountObject?.get("uid")?.primitiveText()
+                ?: accountObject?.get("user_id")?.primitiveText()
+                ?: return MusicResult.Failure("Музыкальный API не вернул ID аккаунта.")
+            val response = api.playlist(auth, userId, kind)
+            val result = response.getAsJsonObject("result")
+                ?: return MusicResult.Failure("API вернул неожиданный формат плейлиста.")
+            val tracks = result.getAsJsonArray("tracks") ?: JsonArray()
+            val fullTracks = JsonArray()
+            tracks.forEach { item ->
+                if (item.isJsonObject) {
+                    val full = item.asJsonObject.get("track")
+                    if (full != null && full.isJsonObject) fullTracks.add(full)
+                    else fullTracks.add(item)
+                }
+            }
+            MusicResult.Success(JsonObject().apply {
+                add("result", JsonObject().apply { add("tracks", JsonObject().apply { add("results", fullTracks) }) })
+            })
+        } catch (error: Exception) {
+            MusicResult.Failure(musicError(error))
+        }
+    }
+
     suspend fun search(query: String): MusicResult {
         if (query.isBlank()) return MusicResult.Failure("Введите название трека или исполнителя")
         val token = tokenVault.readMusicToken()
