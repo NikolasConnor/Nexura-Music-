@@ -80,7 +80,7 @@ object MusicJsonParser {
             ?.firstOrNull()?.takeIf { it.isJsonObject }?.asJsonObject
         val cover = album?.text("coverUri") ?: firstAlbum?.text("coverUri") ?: track.text("coverUri")
         val duration = track.get("durationMs")?.takeIf { it.isJsonPrimitive }?.asLong
-        return MusicTrack(track.text("id").orEmpty(), title, artists, cover, duration)
+        return MusicTrack(track.text("id") ?: track.text("realId").orEmpty(), title, artists, cover, duration)
     }
 
     private fun JsonObject.text(name: String): String? =
