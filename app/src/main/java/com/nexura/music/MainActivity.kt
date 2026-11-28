@@ -66,6 +66,7 @@ import androidx.compose.ui.draw.blur
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
@@ -400,6 +401,7 @@ private fun SettingsScreen(authStatus: String, musicTokenStatus: String, onSaveM
                 value = musicTokenInput,
                 onValueChange = { musicTokenInput = it },
                 singleLine = true,
+                visualTransformation = PasswordVisualTransformation(),
                 textStyle = androidx.compose.ui.text.TextStyle(color = Color.White, fontSize = 13.sp),
                 cursorBrush = Brush.linearGradient(listOf(Accent, Color.White)),
                 decorationBox = { inner ->
