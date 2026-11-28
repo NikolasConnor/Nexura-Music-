@@ -13,6 +13,7 @@ import com.nexura.music.data.MusicJsonParser
 import com.nexura.music.data.MusicTrack
 import com.nexura.music.playback.PlaybackController
 import com.nexura.music.playback.PlaybackUiState
+import coil.compose.AsyncImage
 import com.yandex.authsdk.YandexAuthSdk
 import com.yandex.authsdk.YandexAuthOptions
 import com.yandex.authsdk.YandexAuthLoginOptions
@@ -71,6 +72,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
@@ -225,7 +227,7 @@ class MainActivity : ComponentActivity() {
         lifecycleScope.launch {
             when (val stream = musicRepository.resolvePlayableUrl(track.id)) {
                 is com.nexura.music.data.MusicStreamResult.Success ->
-                    playbackController.play(stream.url, track.title, track.artists)
+                    playbackController.play(stream.url, track.title, track.artists, track.artworkUrl)
                 is com.nexura.music.data.MusicStreamResult.Failure ->
                     playbackUiState.value = playbackUiState.value.copy(isBuffering = false, error = stream.message)
             }
@@ -395,12 +397,21 @@ private fun SearchScreen(query: String, onQuery: (String) -> Unit, onSearch: sus
                 color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
             Text(searchMessage, color = Muted, fontSize = 13.sp, lineHeight = 19.sp)
             results.forEach { track ->
-                Column(
+                Row(
                     Modifier.fillMaxWidth().clickable { onPlayTrack(results, results.indexOf(track)) }.padding(vertical = 8.dp),
-                    verticalArrangement = Arrangement.spacedBy(3.dp)
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    Text(track.title, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                    Text(track.artists.ifBlank { "Исполнитель не указан" }, color = Muted, fontSize = 12.sp)
+                    AsyncImage(
+                        model = track.artworkUrl,
+                        contentDescription = "Обложка ${track.title}",
+                        modifier = Modifier.size(52.dp),
+                        contentScale = ContentScale.Crop
+                    )
+                    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Text(track.title, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                        Text(track.artists.ifBlank { "Исполнитель не указан" }, color = Muted, fontSize = 12.sp)
+                    }
                 }
             }
         }
@@ -458,12 +469,17 @@ private fun LibraryScreen(
             Text("Избранные треки", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
             Text(message, color = Muted, fontSize = 13.sp, lineHeight = 19.sp)
             items.forEachIndexed { index, track ->
-                Column(
+                Row(
                     Modifier.fillMaxWidth().clickable { onPlayTrack(items, index) }.padding(vertical = 7.dp),
-                    verticalArrangement = Arrangement.spacedBy(3.dp)
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    Text(track.title, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                    Text(track.artists.ifBlank { "Исполнитель не указан" }, color = Muted, fontSize = 12.sp)
+                    AsyncImage(model = track.artworkUrl, contentDescription = "Обложка ${track.title}",
+                        modifier = Modifier.size(52.dp), contentScale = ContentScale.Crop)
+                    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Text(track.title, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                        Text(track.artists.ifBlank { "Исполнитель не указан" }, color = Muted, fontSize = 12.sp)
+                    }
                 }
             }
         }
@@ -499,12 +515,17 @@ private fun LibraryScreen(
                 )
             }
             playlistTracks.forEachIndexed { index, track ->
-                Column(
+                Row(
                     Modifier.fillMaxWidth().clickable { onPlayTrack(playlistTracks, index) }.padding(vertical = 7.dp),
-                    verticalArrangement = Arrangement.spacedBy(3.dp)
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    Text(track.title, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                    Text(track.artists.ifBlank { "Исполнитель не указан" }, color = Muted, fontSize = 12.sp)
+                    AsyncImage(model = track.artworkUrl, contentDescription = "Обложка ${track.title}",
+                        modifier = Modifier.size(52.dp), contentScale = ContentScale.Crop)
+                    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Text(track.title, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                        Text(track.artists.ifBlank { "Исполнитель не указан" }, color = Muted, fontSize = 12.sp)
+                    }
                 }
             }
         }
@@ -570,7 +591,12 @@ private fun MiniPlayer(
         modifier = Modifier.fillMaxWidth().border(1.dp, BorderGlass, RoundedCornerShape(18.dp)).clickable(onClick = onClick)) {
         Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
             Surface(color = Color(0x553F3155), shape = RoundedCornerShape(12.dp)) {
-                Icon(Icons.Rounded.Headphones, contentDescription = null, tint = Accent, modifier = Modifier.padding(10.dp))
+                if (!playbackState.artworkUrl.isNullOrBlank()) {
+                    AsyncImage(model = playbackState.artworkUrl, contentDescription = "Обложка трека",
+                        modifier = Modifier.size(44.dp), contentScale = ContentScale.Crop)
+                } else {
+                    Icon(Icons.Rounded.Headphones, contentDescription = null, tint = Accent, modifier = Modifier.padding(10.dp))
+                }
             }
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
@@ -616,7 +642,12 @@ private fun PlayerScreen(
                 .border(1.dp, BorderGlass, RoundedCornerShape(30.dp)),
             contentAlignment = Alignment.Center
         ) {
-            Icon(Icons.Rounded.Headphones, contentDescription = null, tint = Color(0xCCFFFFFF), modifier = Modifier.size(82.dp))
+            if (!playbackState.artworkUrl.isNullOrBlank()) {
+                AsyncImage(model = playbackState.artworkUrl, contentDescription = "Обложка текущего трека",
+                    modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+            } else {
+                Icon(Icons.Rounded.Headphones, contentDescription = null, tint = Color(0xCCFFFFFF), modifier = Modifier.size(82.dp))
+            }
         }
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(playbackState.title, color = Color.White, fontSize = 23.sp, fontWeight = FontWeight.Bold)
