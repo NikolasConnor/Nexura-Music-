@@ -1,6 +1,7 @@
 package com.nexura.music.data
 
 import com.google.gson.JsonArray
+import com.google.gson.JsonElement
 import com.google.gson.JsonObject
 import retrofit2.http.GET
 import retrofit2.http.Header
@@ -31,9 +32,17 @@ interface YandexMusicApi {
         @Header("Authorization") authorization: String
     ): JsonObject
 
-    /** Resolve short liked-track references into full catalog track objects. */
+    /** Modern API contract: POST form fields, one track-ids value per item. */
+    @FormUrlEncoded
+    @POST("tracks")
+    suspend fun tracksPost(
+        @Header("Authorization") authorization: String,
+        @Field("track-ids") trackIds: List<String>
+    ): JsonElement
+
+    /** Compatibility fallback for older API gateways. */
     @GET("tracks")
-    suspend fun tracks(
+    suspend fun tracksGet(
         @Header("Authorization") authorization: String,
         @Query("track-ids") trackIds: String
     ): JsonObject
