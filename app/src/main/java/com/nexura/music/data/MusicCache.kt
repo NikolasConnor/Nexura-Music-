@@ -40,6 +40,14 @@ class MusicCache(private val context: Context) {
         context.musicCacheStore.edit { it.remove(stringPreferencesKey(key)) }
     }
 
+    suspend fun clearLibrary() {
+        context.musicCacheStore.edit { prefs ->
+            prefs.asMap().keys.filter {
+                it.name == "liked_tracks" || it.name == "playlists" || it.name.startsWith("playlist_tracks_")
+            }.forEach { prefs.remove(it) }
+        }
+    }
+
     suspend fun clear() {
         context.musicCacheStore.edit { it.clear() }
     }
