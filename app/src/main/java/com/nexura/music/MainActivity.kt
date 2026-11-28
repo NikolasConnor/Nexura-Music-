@@ -599,4 +599,3 @@ private fun parseTrackResults(payload: com.google.gson.JsonObject): List<String>
     MusicJsonParser.tracks(payload).map { track ->
         if (track.artists.isBlank()) track.title else "${track.title} — ${track.artists}"
     }.take(8)
-}
