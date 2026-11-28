@@ -11,7 +11,9 @@ val propertiesFile = rootProject.file("local.properties")
 if (propertiesFile.exists()) {
     propertiesFile.inputStream().use { stream -> localProperties.load(stream) }
 }
-val yandexClientId = localProperties.getProperty("YANDEX_CLIENT_ID", "")
+val yandexClientId = localProperties.getProperty("YANDEX_CLIENT_ID", "").ifBlank {
+    System.getenv("YANDEX_CLIENT_ID") ?: "7b89c4c34cef4db9a3ad670b4ccc6ec4"
+}
 
 android {
     namespace = "com.nexura.music"
