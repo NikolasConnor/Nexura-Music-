@@ -185,7 +185,7 @@ class MainActivity : ComponentActivity() {
                             musicTokenStatus = "Музыкальный токен удалён с устройства"
                         }
                     },
-                    onSearch = { query -> musicRepository.search(query) },
+                    onSearch = { query, page -> musicRepository.search(query, page) },
                     onLoadLibrary = { musicRepository.likedTracks() },
                     onLoadPlaylists = { musicRepository.playlists() },
                     onLoadPlaylistTracks = { kind -> musicRepository.playlistTracks(kind) },
@@ -277,7 +277,7 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-private fun NexuraMusicApp(authStatus: String, musicTokenStatus: String, onSaveMusicToken: (String) -> Unit, onRemoveMusicToken: () -> Unit, onSearch: suspend (String) -> MusicResult, onLoadLibrary: suspend () -> MusicResult, onLoadPlaylists: suspend () -> MusicResult, onLoadPlaylistTracks: suspend (String) -> MusicResult, playbackState: PlaybackUiState, onPlayTrack: (List<MusicTrack>, Int) -> Unit, onTogglePlayback: () -> Unit, onSkipNext: () -> Unit, onSkipPrevious: () -> Unit, onSeekTo: (Long) -> Unit, onDisconnect: () -> Unit, onConnect: () -> Unit) {
+private fun NexuraMusicApp(authStatus: String, musicTokenStatus: String, onSaveMusicToken: (String) -> Unit, onRemoveMusicToken: () -> Unit, onSearch: suspend (String, Int) -> MusicResult, onLoadLibrary: suspend () -> MusicResult, onLoadPlaylists: suspend () -> MusicResult, onLoadPlaylistTracks: suspend (String) -> MusicResult, playbackState: PlaybackUiState, onPlayTrack: (List<MusicTrack>, Int) -> Unit, onTogglePlayback: () -> Unit, onSkipNext: () -> Unit, onSkipPrevious: () -> Unit, onSeekTo: (Long) -> Unit, onDisconnect: () -> Unit, onConnect: () -> Unit) {
     var selected by rememberSaveable { mutableStateOf(Tab.HOME) }
     var query by rememberSaveable { mutableStateOf("") }
 
@@ -360,11 +360,29 @@ private fun HomeScreen(onSearch: () -> Unit, onLibrary: () -> Unit) {
 }
 
 @Composable
-private fun SearchScreen(query: String, onQuery: (String) -> Unit, onSearch: suspend (String) -> MusicResult, onPlayTrack: (List<MusicTrack>, Int) -> Unit) {
+private fun SearchScreen(query: String, onQuery: (String) -> Unit, onSearch: suspend (String, Int) -> MusicResult, onPlayTrack: (List<MusicTrack>, Int) -> Unit) {
     var searchMessage by rememberSaveable { mutableStateOf("Введите запрос и выполните поиск по каталогу.") }
     var results by remember { mutableStateOf(emptyList<MusicTrack>()) }
     var searching by rememberSaveable { mutableStateOf(false) }
+    var page by rememberSaveable { mutableStateOf(0) }
     val searchScope = androidx.compose.runtime.rememberCoroutineScope()
+    fun loadPage(targetPage: Int) {
+        searchScope.launch {
+            searching = true
+            searchMessage = "Ищем в каталоге Яндекс Музыки…"
+            results = emptyList()
+            when (val response = onSearch(query, targetPage)) {
+                is MusicResult.Success -> {
+                    results = MusicJsonParser.tracks(response.payload)
+                    page = targetPage
+                    searchMessage = if (results.isEmpty()) "На этой странице треки не найдены."
+                        else "Найдено: ${results.size}"
+                }
+                is MusicResult.Failure -> searchMessage = response.message
+            }
+            searching = false
+        }
+    }
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(18.dp)) {
         Text("Поиск", color = Color.White, fontSize = 30.sp, fontWeight = FontWeight.Bold)
         Surface(color = Glass, shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth().border(1.dp, BorderGlass, RoundedCornerShape(18.dp))) {
@@ -382,31 +400,18 @@ private fun SearchScreen(query: String, onQuery: (String) -> Unit, onSearch: sus
                     })
             }
         }
-        Button(
-            onClick = {
-                searchScope.launch {
-                    searching = true
-                    searchMessage = "Ищем в каталоге Яндекс Музыки…"
-                    results = emptyList()
-                    when (val response = onSearch(query)) {
-                        is MusicResult.Success -> {
-                            results = MusicJsonParser.tracks(response.payload)
-                            searchMessage = if (results.isEmpty()) "Ответ получен, но список треков не распознан. Формат API мог измениться."
-                                else "Найдено: ${results.size}"
-                        }
-                        is MusicResult.Failure -> searchMessage = response.message
-                    }
-                    searching = false
-                }
-            },
-            enabled = query.isNotBlank() && !searching
-        ) {
+        Button(onClick = { page = 0; loadPage(0) }, enabled = query.isNotBlank() && !searching) {
             Text(if (searching) "Поиск…" else "Искать")
         }
         GlassCard {
             Text(if (query.isBlank()) "Ищите любимую музыку" else "Запрос: $query",
                 color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
             Text(searchMessage, color = Muted, fontSize = 13.sp, lineHeight = 19.sp)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Button(onClick = { loadPage(page - 1) }, enabled = page > 0 && !searching) { Text("Назад") }
+                Text("Страница ${page + 1}", color = Muted, fontSize = 12.sp)
+                Button(onClick = { loadPage(page + 1) }, enabled = results.size >= 20 && !searching) { Text("Дальше") }
+            }
             results.forEachIndexed { index, track ->
                 Row(
                     Modifier.fillMaxWidth().clickable { onPlayTrack(results, index) }.padding(vertical = 8.dp),
