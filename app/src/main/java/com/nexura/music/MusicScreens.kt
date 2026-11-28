@@ -23,6 +23,8 @@ import com.yandex.authsdk.YandexAuthOptions
 import com.yandex.authsdk.YandexAuthLoginOptions
 import com.yandex.authsdk.YandexAuthResult
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.CancellationException
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -176,21 +178,37 @@ private fun SearchScreen(query: String, onQuery: (String) -> Unit, onSearch: sus
     var page by rememberSaveable { mutableStateOf(0) }
     var likeMessage by rememberSaveable { mutableStateOf("") }
     val searchScope = androidx.compose.runtime.rememberCoroutineScope()
+    var searchJob by remember { mutableStateOf<Job?>(null) }
+    var searchRequestId by remember { mutableStateOf(0) }
     fun loadPage(targetPage: Int) {
-        searchScope.launch {
+        searchJob?.cancel()
+        val requestId = ++searchRequestId
+        searchJob = searchScope.launch {
             searching = true
             searchMessage = "Ищем в каталоге Яндекс Музыки…"
             results = emptyList()
-            when (val response = onSearch(query, targetPage)) {
-                is MusicResult.Success -> {
-                    results = MusicJsonParser.tracks(response.payload)
-                    page = targetPage
-                    searchMessage = if (results.isEmpty()) "На этой странице треки не найдены."
-                        else "Найдено: ${results.size}"
+            try {
+                when (val response = onSearch(query, targetPage)) {
+                    is MusicResult.Success -> {
+                        if (requestId != searchRequestId) return@launch
+                        results = MusicJsonParser.tracks(response.payload)
+                        page = targetPage
+                        searchMessage = if (results.isEmpty()) "На этой странице треки не найдены."
+                            else "Найдено: ${results.size}"
+                    }
+                    is MusicResult.Failure -> {
+                        if (requestId == searchRequestId) searchMessage = response.message
+                    }
                 }
-                is MusicResult.Failure -> searchMessage = response.message
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                if (requestId == searchRequestId) {
+                    searchMessage = error.message ?: "Не удалось выполнить поиск. Попробуйте ещё раз."
+                }
+            } finally {
+                if (requestId == searchRequestId) searching = false
             }
-            searching = false
         }
     }
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(18.dp)) {
