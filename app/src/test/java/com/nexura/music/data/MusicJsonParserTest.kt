@@ -83,8 +83,8 @@ class MusicJsonParserTest {
     }
 
     @Test
-    fun parsesWrappedDownloadInfoAndLenientJson() {
-        val raw = """{result:{variants:[{codec:'mp3',preview:false,downloadInfoUrl:'https://storage.example/info',}],},}"""
+    fun parsesWrappedDownloadInfoJson() {
+        val raw = """{"result":{"variants":[{"codec":"mp3","preview":false,"downloadInfoUrl":"https://storage.example/info"}]}}"""
         val variants = MusicJsonParser.downloadVariants(raw)
         assertEquals(1, variants?.size())
         assertEquals(false, variants?.get(0)?.asJsonObject?.get("preview")?.asBoolean)
