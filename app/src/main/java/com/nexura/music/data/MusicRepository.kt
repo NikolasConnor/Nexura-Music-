@@ -9,20 +9,28 @@ sealed interface MusicResult {
     data class Failure(val message: String) : MusicResult
 }
 
-class MusicRepository(private val api: YandexMusicApi, private val tokenVault: TokenVault) {
+class MusicRepository(
+    private val api: YandexMusicApi,
+    private val identityApi: YandexIdentityApi,
+    private val tokenVault: TokenVault
+) {
+    /**
+     * Verify the LoginSDK token with the official Yandex ID user-info endpoint.
+     * This confirms identity only; it does not imply access to Yandex Music catalog APIs.
+     */
     suspend fun verifyConnection(): MusicResult {
         val token = tokenVault.read() ?: return MusicResult.Failure("Сначала подключите аккаунт Яндекса")
         return try {
-            val status = api.accountStatus("OAuth $token")
-            val account = status.getAsJsonObject("result")?.getAsJsonObject("account")
-            val uid = account?.get("uid")?.takeUnless { it.isJsonNull }?.asString
-            if (uid.isNullOrBlank()) {
-                MusicResult.Failure("API ответил, но не вернул ID музыкального аккаунта. Доступ к Яндекс Музыке не подтверждён.")
+            val profile = identityApi.userInfo("OAuth $token")
+            val id = profile.get("id")?.takeUnless { it.isJsonNull }?.asString
+            val login = profile.get("login")?.takeUnless { it.isJsonNull }?.asString
+            if (id.isNullOrBlank()) {
+                MusicResult.Failure("Яндекс ID не подтвердил профиль: в ответе нет ID пользователя.")
             } else {
-                MusicResult.Success(status)
+                MusicResult.Success(profile)
             }
         } catch (error: Exception) {
-            MusicResult.Failure(connectionError(error))
+            MusicResult.Failure(identityError(error))
         }
     }
 
@@ -36,10 +44,10 @@ class MusicRepository(private val api: YandexMusicApi, private val tokenVault: T
                 ?.get("uid")
                 ?.takeUnless { it.isJsonNull }
                 ?.asString
-                ?: return MusicResult.Failure("API не вернул ID музыкального аккаунта")
+                ?: return MusicResult.Failure("Токен Яндекс ID подтверждён, но музыкальный API не вернул ID аккаунта. Нужен отдельный поддерживаемый способ доступа к Яндекс Музыке.")
             MusicResult.Success(api.likedTracks(authorization, userId))
         } catch (error: Exception) {
-            MusicResult.Failure(connectionError(error))
+            MusicResult.Failure(musicError(error))
         }
     }
 
@@ -49,16 +57,26 @@ class MusicRepository(private val api: YandexMusicApi, private val tokenVault: T
         return try {
             MusicResult.Success(api.search(authorization = "OAuth $token", text = query.trim()))
         } catch (error: Exception) {
-            MusicResult.Failure(connectionError(error))
+            MusicResult.Failure(musicError(error))
         }
     }
 
-    private fun connectionError(error: Exception): String = when (error) {
+    private fun identityError(error: Exception): String = when (error) {
         is HttpException -> when (error.code()) {
-            401 -> "Яндекс ID авторизован, но API Музыки отклонил токен (HTTP 401). Текущего разрешения Яндекс ID недостаточно для музыкального API."
-            403 -> "API Музыки запретил доступ (HTTP 403). Для этого аккаунта или приложения доступ не разрешён."
-            404 -> "Музыкальный endpoint не найден (HTTP 404). Возможно, Яндекс изменил API."
-            429 -> "Яндекс временно ограничил запросы (HTTP 429). Попробуйте позже."
+            401 -> "Яндекс ID отклонил токен (HTTP 401). Выполните вход заново."
+            403 -> "Яндекс ID запретил чтение профиля (HTTP 403)."
+            else -> "Ошибка проверки Яндекс ID: HTTP ${error.code()}."
+        }
+        is IOException -> "Нет соединения с login.yandex.ru. Проверьте интернет."
+        else -> "Не удалось проверить Яндекс ID: ${error.javaClass.simpleName}."
+    }
+
+    private fun musicError(error: Exception): String = when (error) {
+        is HttpException -> when (error.code()) {
+            401 -> "Яндекс ID подтверждён, но API Музыки отклонил этот токен (HTTP 401). Это разные уровни доступа."
+            403 -> "API Музыки запретил доступ (HTTP 403)."
+            404 -> "Музыкальный endpoint не найден (HTTP 404)."
+            429 -> "Яндекс временно ограничил запросы (HTTP 429)."
             else -> "Ошибка API Яндекс Музыки: HTTP ${error.code()}."
         }
         is IOException -> "Нет соединения с API Яндекс Музыки. Проверьте интернет."
