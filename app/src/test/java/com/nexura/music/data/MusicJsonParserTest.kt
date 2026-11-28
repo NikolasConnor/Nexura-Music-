@@ -75,6 +75,27 @@ class MusicJsonParserTest {
     }
 
     @Test
+    fun parsesDirectDownloadInfoArray() {
+        val raw = """[{"codec":"mp3","bitrateInKbps":192,"preview":false,"downloadInfoUrl":"https://storage.example/info"}]"""
+        val variants = MusicJsonParser.downloadVariants(raw)
+        assertEquals(1, variants?.size())
+        assertEquals("mp3", variants?.get(0)?.asJsonObject?.get("codec")?.asString)
+    }
+
+    @Test
+    fun parsesWrappedDownloadInfoAndLenientJson() {
+        val raw = """{result:{variants:[{codec:'mp3',preview:false,downloadInfoUrl:'https://storage.example/info',}],},}"""
+        val variants = MusicJsonParser.downloadVariants(raw)
+        assertEquals(1, variants?.size())
+        assertEquals(false, variants?.get(0)?.asJsonObject?.get("preview")?.asBoolean)
+    }
+
+    @Test
+    fun rejectsNonJsonDownloadInfoBodyWithoutThrowing() {
+        assertEquals(null, MusicJsonParser.downloadVariants("<html>temporarily unavailable</html>"))
+    }
+
+    @Test
     fun returnsEmptyListForUnexpectedPayload() {
         val payload = JsonParser.parseString("""{"result":{"unexpected":true}}""").asJsonObject
         assertTrue(MusicJsonParser.tracks(payload).isEmpty())
