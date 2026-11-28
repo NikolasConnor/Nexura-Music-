@@ -4,6 +4,12 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
+val localProperties = java.util.Properties().apply {
+    val propertiesFile = rootProject.file("local.properties")
+    if (propertiesFile.exists()) propertiesFile.inputStream().use { load(it) }
+}
+val yandexClientId = localProperties.getProperty("YANDEX_CLIENT_ID", "")
+
 android {
     namespace = "com.nexura.music"
     compileSdk = 36
@@ -14,10 +20,13 @@ android {
         targetSdk = 36
         versionCode = 1
         versionName = "0.1.0"
+        manifestPlaceholders["appAuthRedirectScheme"] = "com.nexura.music"
+        buildConfigField("String", "YANDEX_CLIENT_ID", "\"$yandexClientId\"")
     }
 
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 
     compileOptions {
@@ -50,6 +59,7 @@ dependencies {
     implementation("com.squareup.retrofit2:converter-gson:2.11.0")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("androidx.browser:browser:1.9.0")
+    implementation("net.openid:appauth:0.11.1")
 
     debugImplementation("androidx.compose.ui:ui-tooling")
 }
