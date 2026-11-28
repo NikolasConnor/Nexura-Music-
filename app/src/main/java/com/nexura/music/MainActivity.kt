@@ -70,6 +70,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
@@ -396,9 +397,9 @@ private fun SearchScreen(query: String, onQuery: (String) -> Unit, onSearch: sus
             Text(if (query.isBlank()) "Ищите любимую музыку" else "Запрос: $query",
                 color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
             Text(searchMessage, color = Muted, fontSize = 13.sp, lineHeight = 19.sp)
-            results.forEach { track ->
+            results.forEachIndexed { index, track ->
                 Row(
-                    Modifier.fillMaxWidth().clickable { onPlayTrack(results, results.indexOf(track)) }.padding(vertical = 8.dp),
+                    Modifier.fillMaxWidth().clickable { onPlayTrack(results, index) }.padding(vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
@@ -644,7 +645,7 @@ private fun PlayerScreen(
         ) {
             if (!playbackState.artworkUrl.isNullOrBlank()) {
                 AsyncImage(model = playbackState.artworkUrl, contentDescription = "Обложка текущего трека",
-                    modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                    modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(30.dp)), contentScale = ContentScale.Crop)
             } else {
                 Icon(Icons.Rounded.Headphones, contentDescription = null, tint = Color(0xCCFFFFFF), modifier = Modifier.size(82.dp))
             }
