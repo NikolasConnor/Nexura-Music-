@@ -210,12 +210,12 @@ class MusicRepository(
         .digest(value.toByteArray(Charsets.UTF_8))
         .joinToString("") { byte -> "%02x".format(byte) }
 
-    suspend fun search(query: String): MusicResult {
+    suspend fun search(query: String, page: Int = 0): MusicResult {
         if (query.isBlank()) return MusicResult.Failure("Введите название трека или исполнителя")
         val token = tokenVault.readMusicToken()
             ?: return MusicResult.Failure("Подключите отдельный токен Яндекс Музыки в настройках")
         return try {
-            MusicResult.Success(api.search(authorization = authorization(token), text = query.trim()))
+            MusicResult.Success(api.search(authorization = authorization(token), text = query.trim(), page = page.coerceAtLeast(0)))
         } catch (error: Exception) {
             MusicResult.Failure(musicError(error))
         }
