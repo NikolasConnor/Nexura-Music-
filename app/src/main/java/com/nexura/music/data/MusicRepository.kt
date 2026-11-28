@@ -122,7 +122,7 @@ class MusicRepository(
             val response = api.playlist(auth, userId, kind)
             val result = response.getAsJsonObject("result")
                 ?: return MusicResult.Failure("API вернул неожиданный формат плейлиста.")
-            val tracks = result.getAsJsonArray("tracks") ?: JsonArray()
+            val tracks = result.get("tracks")?.takeIf { it.isJsonArray }?.asJsonArray ?: JsonArray()
             val fullTracks = JsonArray()
             tracks.forEach { item ->
                 if (item.isJsonObject) {
@@ -160,9 +160,12 @@ class MusicRepository(
         if (result.isJsonArray) return result.asJsonArray
         if (!result.isJsonObject) return null
         val resultObject = result.asJsonObject
-        return resultObject.getAsJsonArray("tracks")
-            ?: resultObject.getAsJsonObject("tracks")?.getAsJsonArray("results")
-            ?: resultObject.getAsJsonObject("tracks")?.getAsJsonArray("items")
+        val tracks = resultObject.get("tracks") ?: return null
+        if (tracks.isJsonArray) return tracks.asJsonArray
+        if (!tracks.isJsonObject) return null
+        val trackObject = tracks.asJsonObject
+        return trackObject.get("results")?.takeIf { it.isJsonArray }?.asJsonArray
+            ?: trackObject.get("items")?.takeIf { it.isJsonArray }?.asJsonArray
     }
 
     private fun identityError(error: Exception): String = when (error) {
