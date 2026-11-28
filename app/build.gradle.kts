@@ -66,5 +66,7 @@ dependencies {
     implementation("androidx.browser:browser:1.9.0")
     implementation("com.yandex.android:authsdk:3.1.3")
 
+    testImplementation("junit:junit:4.13.2")
+
     debugImplementation("androidx.compose.ui:ui-tooling")
 }
