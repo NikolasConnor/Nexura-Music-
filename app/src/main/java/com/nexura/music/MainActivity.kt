@@ -218,7 +218,7 @@ private fun NexuraMusicApp(authStatus: String, musicTokenStatus: String, onSaveM
             Spacer(Modifier.height(24.dp))
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 when (selected) {
-                    Tab.HOME -> HomeScreen(onSearch = { selected = Tab.SEARCH })
+                    Tab.HOME -> HomeScreen(onSearch = { selected = Tab.SEARCH }, onLibrary = { selected = Tab.LIBRARY })
                     Tab.SEARCH -> SearchScreen(query = query, onQuery = { query = it }, onSearch = onSearch)
                     Tab.LIBRARY -> LibraryScreen(onLoad = onLoadLibrary)
                     Tab.PLAYER -> PlayerScreen()
@@ -247,7 +247,7 @@ private fun Header() {
 }
 
 @Composable
-private fun HomeScreen(onSearch: () -> Unit) {
+private fun HomeScreen(onSearch: () -> Unit, onLibrary: () -> Unit) {
     LazyColumn(verticalArrangement = Arrangement.spacedBy(18.dp), modifier = Modifier.fillMaxWidth()) {
         item {
             Text("Твоя музыка.\nТвой ритм.", color = Color.White, fontSize = 34.sp,
@@ -269,7 +269,7 @@ private fun HomeScreen(onSearch: () -> Unit) {
             Text("БЫСТРЫЙ ДОСТУП", color = Muted, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 QuickTile("Поиск", Icons.Rounded.Search, Modifier.weight(1f), onSearch)
-                QuickTile("Избранное", Icons.Rounded.Favorite, Modifier.weight(1f)) {}
+                QuickTile("Избранное", Icons.Rounded.Favorite, Modifier.weight(1f), onLibrary)
                 QuickTile("Коллекция", Icons.Rounded.LibraryMusic, Modifier.weight(1f)) {}
             }
         }
@@ -346,6 +346,19 @@ private fun LibraryScreen(onLoad: suspend () -> MusicResult) {
     var items by rememberSaveable { mutableStateOf(emptyList<String>()) }
     var loading by rememberSaveable { mutableStateOf(false) }
     val scope = androidx.compose.runtime.rememberCoroutineScope()
+    LaunchedEffect(Unit) {
+        loading = true
+        message = "Загружаем избранное…"
+        when (val response = onLoad()) {
+            is MusicResult.Success -> {
+                items = parseTrackResults(response.payload)
+                message = if (items.isEmpty()) "В избранном пока нет треков."
+                    else "Треки в избранном: ${items.size}"
+            }
+            is MusicResult.Failure -> message = response.message
+        }
+        loading = false
+    }
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(18.dp)) {
         Text("Моя музыка", color = Color.White, fontSize = 30.sp, fontWeight = FontWeight.Bold)
         Button(onClick = {
@@ -356,7 +369,7 @@ private fun LibraryScreen(onLoad: suspend () -> MusicResult) {
                 when (val response = onLoad()) {
                     is MusicResult.Success -> {
                         items = parseTrackResults(response.payload)
-                        message = if (items.isEmpty()) "Ответ API получен, но список избранного пуст или формат изменился."
+                        message = if (items.isEmpty()) "В избранном пока нет треков."
                             else "Треки в избранном: ${items.size}"
                     }
                     is MusicResult.Failure -> message = response.message
