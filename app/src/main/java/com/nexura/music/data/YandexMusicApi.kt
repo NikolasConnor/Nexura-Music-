@@ -47,6 +47,16 @@ interface YandexMusicApi {
         @Query("track-ids") trackIds: String
     ): JsonObject
 
+    @GET("tracks/{trackId}/lyrics")
+    suspend fun trackLyrics(
+        @Header("Authorization") authorization: String,
+        @Path("trackId") trackId: String,
+        @Query("format") format: String = "LRC"
+    ): JsonObject
+
+    @GET
+    suspend fun lyricsText(@Url url: String): ResponseBody
+
     @GET("tracks/{trackId}/download-info")
     suspend fun trackDownloadInfo(
         @Header("Authorization") authorization: String,
