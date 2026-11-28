@@ -10,6 +10,9 @@ import com.nexura.music.data.MusicRepository
 import com.nexura.music.data.MusicServiceFactory
 import com.nexura.music.data.MusicResult
 import com.nexura.music.data.MusicJsonParser
+import com.nexura.music.data.MusicTrack
+import com.nexura.music.playback.PlaybackController
+import com.nexura.music.playback.PlaybackUiState
 import com.yandex.authsdk.YandexAuthSdk
 import com.yandex.authsdk.YandexAuthOptions
 import com.yandex.authsdk.YandexAuthLoginOptions
@@ -59,6 +62,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -95,12 +99,15 @@ private enum class Tab(val title: String) {
 class MainActivity : ComponentActivity() {
     private lateinit var tokenVault: TokenVault
     private lateinit var musicRepository: MusicRepository
+    private lateinit var playbackController: PlaybackController
+    private val playbackUiState = mutableStateOf(PlaybackUiState())
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val yandexAuthSdk = YandexAuthSdk.create(YandexAuthOptions(this))
         tokenVault = TokenVault(applicationContext)
         musicRepository = MusicRepository(MusicServiceFactory.create(), MusicServiceFactory.createIdentity(), tokenVault)
+        playbackController = PlaybackController(this) { state -> playbackUiState.value = state }
         setContent {
             MaterialTheme(colorScheme = NexuraColorScheme) {
                 var authStatus by rememberSaveable { mutableStateOf("Не подключён") }
@@ -170,6 +177,20 @@ class MainActivity : ComponentActivity() {
                     onLoadLibrary = { musicRepository.likedTracks() },
                     onLoadPlaylists = { musicRepository.playlists() },
                     onLoadPlaylistTracks = { kind -> musicRepository.playlistTracks(kind) },
+                    playbackState = playbackUiState.value,
+                    onPlayTrack = { track ->
+                        lifecycleScope.launch {
+                            when (val stream = musicRepository.resolvePlayableUrl(track.id)) {
+                                is com.nexura.music.data.MusicStreamResult.Success ->
+                                    playbackController.play(stream.url, track.title, track.artists)
+                                is com.nexura.music.data.MusicStreamResult.Failure ->
+                                    playbackUiState.value = playbackUiState.value.copy(error = stream.message)
+                            }
+                        }
+                    },
+                    onTogglePlayback = { playbackController.togglePlayback() },
+                    onSkipNext = { playbackController.skipNext() },
+                    onSkipPrevious = { playbackController.skipPrevious() },
                     onDisconnect = {
                         lifecycleScope.launch {
                             tokenVault.clear()
@@ -201,12 +222,13 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        if (::playbackController.isInitialized) playbackController.release()
         super.onDestroy()
     }
 }
 
 @Composable
-private fun NexuraMusicApp(authStatus: String, musicTokenStatus: String, onSaveMusicToken: (String) -> Unit, onRemoveMusicToken: () -> Unit, onSearch: suspend (String) -> MusicResult, onLoadLibrary: suspend () -> MusicResult, onLoadPlaylists: suspend () -> MusicResult, onLoadPlaylistTracks: suspend (String) -> MusicResult, onDisconnect: () -> Unit, onConnect: () -> Unit) {
+private fun NexuraMusicApp(authStatus: String, musicTokenStatus: String, onSaveMusicToken: (String) -> Unit, onRemoveMusicToken: () -> Unit, onSearch: suspend (String) -> MusicResult, onLoadLibrary: suspend () -> MusicResult, onLoadPlaylists: suspend () -> MusicResult, onLoadPlaylistTracks: suspend (String) -> MusicResult, playbackState: PlaybackUiState, onPlayTrack: (MusicTrack) -> Unit, onTogglePlayback: () -> Unit, onSkipNext: () -> Unit, onSkipPrevious: () -> Unit, onDisconnect: () -> Unit, onConnect: () -> Unit) {
     var selected by rememberSaveable { mutableStateOf(Tab.HOME) }
     var query by rememberSaveable { mutableStateOf("") }
 
@@ -222,13 +244,13 @@ private fun NexuraMusicApp(authStatus: String, musicTokenStatus: String, onSaveM
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 when (selected) {
                     Tab.HOME -> HomeScreen(onSearch = { selected = Tab.SEARCH }, onLibrary = { selected = Tab.LIBRARY })
-                    Tab.SEARCH -> SearchScreen(query = query, onQuery = { query = it }, onSearch = onSearch)
-                    Tab.LIBRARY -> LibraryScreen(onLoad = onLoadLibrary, onLoadPlaylists = onLoadPlaylists, onLoadPlaylistTracks = onLoadPlaylistTracks)
-                    Tab.PLAYER -> PlayerScreen()
+                    Tab.SEARCH -> SearchScreen(query = query, onQuery = { query = it }, onSearch = onSearch, onPlayTrack = onPlayTrack)
+                    Tab.LIBRARY -> LibraryScreen(onLoad = onLoadLibrary, onLoadPlaylists = onLoadPlaylists, onLoadPlaylistTracks = onLoadPlaylistTracks, onPlayTrack = onPlayTrack)
+                    Tab.PLAYER -> PlayerScreen(playbackState, onTogglePlayback, onSkipPrevious, onSkipNext)
                     Tab.SETTINGS -> SettingsScreen(authStatus = authStatus, musicTokenStatus = musicTokenStatus, onSaveMusicToken = onSaveMusicToken, onRemoveMusicToken = onRemoveMusicToken, onConnect = onConnect, onDisconnect = onDisconnect)
                 }
             }
-            MiniPlayer(onClick = { selected = Tab.PLAYER })
+            MiniPlayer(playbackState, onClick = { selected = Tab.PLAYER }, onTogglePlayback = onTogglePlayback)
             Spacer(Modifier.height(12.dp))
             BottomBar(selected = selected, onSelect = { selected = it })
         }
@@ -289,9 +311,9 @@ private fun HomeScreen(onSearch: () -> Unit, onLibrary: () -> Unit) {
 }
 
 @Composable
-private fun SearchScreen(query: String, onQuery: (String) -> Unit, onSearch: suspend (String) -> MusicResult) {
+private fun SearchScreen(query: String, onQuery: (String) -> Unit, onSearch: suspend (String) -> MusicResult, onPlayTrack: (MusicTrack) -> Unit) {
     var searchMessage by rememberSaveable { mutableStateOf("Введите запрос и выполните поиск по каталогу.") }
-    var results by rememberSaveable { mutableStateOf(emptyList<String>()) }
+    var results by remember { mutableStateOf(emptyList<MusicTrack>()) }
     var searching by rememberSaveable { mutableStateOf(false) }
     val searchScope = androidx.compose.runtime.rememberCoroutineScope()
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(18.dp)) {
@@ -319,7 +341,7 @@ private fun SearchScreen(query: String, onQuery: (String) -> Unit, onSearch: sus
                     results = emptyList()
                     when (val response = onSearch(query)) {
                         is MusicResult.Success -> {
-                            results = parseTrackResults(response.payload)
+                            results = MusicJsonParser.tracks(response.payload)
                             searchMessage = if (results.isEmpty()) "Ответ получен, но список треков не распознан. Формат API мог измениться."
                                 else "Найдено: ${results.size}"
                         }
@@ -336,8 +358,14 @@ private fun SearchScreen(query: String, onQuery: (String) -> Unit, onSearch: sus
             Text(if (query.isBlank()) "Ищите любимую музыку" else "Запрос: $query",
                 color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
             Text(searchMessage, color = Muted, fontSize = 13.sp, lineHeight = 19.sp)
-            results.forEachIndexed { index, item ->
-                Text("${index + 1}. $item", color = Color.White, fontSize = 13.sp, lineHeight = 18.sp)
+            results.forEach { track ->
+                Column(
+                    Modifier.fillMaxWidth().clickable { onPlayTrack(track) }.padding(vertical = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(3.dp)
+                ) {
+                    Text(track.title, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                    Text(track.artists.ifBlank { "Исполнитель не указан" }, color = Muted, fontSize = 12.sp)
+                }
             }
         }
     }
@@ -347,15 +375,16 @@ private fun SearchScreen(query: String, onQuery: (String) -> Unit, onSearch: sus
 private fun LibraryScreen(
     onLoad: suspend () -> MusicResult,
     onLoadPlaylists: suspend () -> MusicResult,
-    onLoadPlaylistTracks: suspend (String) -> MusicResult
+    onLoadPlaylistTracks: suspend (String) -> MusicResult,
+    onPlayTrack: (MusicTrack) -> Unit
 ) {
     var message by rememberSaveable { mutableStateOf("Загружаем избранное…") }
-    var items by rememberSaveable { mutableStateOf(emptyList<String>()) }
+    var items by remember { mutableStateOf(emptyList<MusicTrack>()) }
     var loading by rememberSaveable { mutableStateOf(false) }
     var playlistMessage by rememberSaveable { mutableStateOf("Загружаем плейлисты…") }
     var playlists by rememberSaveable { mutableStateOf(emptyList<String>()) }
     var selectedPlaylist by rememberSaveable { mutableStateOf("") }
-    var playlistTracks by rememberSaveable { mutableStateOf(emptyList<String>()) }
+    var playlistTracks by remember { mutableStateOf(emptyList<MusicTrack>()) }
     val scope = androidx.compose.runtime.rememberCoroutineScope()
 
     suspend fun refreshLibrary() {
@@ -363,7 +392,7 @@ private fun LibraryScreen(
         message = "Загружаем избранное…"
         when (val response = onLoad()) {
             is MusicResult.Success -> {
-                items = parseTrackResults(response.payload)
+                items = MusicJsonParser.tracks(response.payload)
                 message = if (items.isEmpty()) "В избранном пока нет треков."
                     else "Треки в избранном: ${items.size}"
             }
@@ -392,8 +421,14 @@ private fun LibraryScreen(
             Icon(Icons.Rounded.Favorite, contentDescription = null, tint = Accent, modifier = Modifier.size(28.dp))
             Text("Избранные треки", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
             Text(message, color = Muted, fontSize = 13.sp, lineHeight = 19.sp)
-            items.forEachIndexed { index, item ->
-                Text("${index + 1}. $item", color = Color.White, fontSize = 13.sp, lineHeight = 18.sp)
+            items.forEach { track ->
+                Column(
+                    Modifier.fillMaxWidth().clickable { onPlayTrack(track) }.padding(vertical = 7.dp),
+                    verticalArrangement = Arrangement.spacedBy(3.dp)
+                ) {
+                    Text(track.title, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                    Text(track.artists.ifBlank { "Исполнитель не указан" }, color = Muted, fontSize = 12.sp)
+                }
             }
         }
         GlassCard {
@@ -416,7 +451,7 @@ private fun LibraryScreen(
                                 playlistMessage = "Загружаем «$title»…"
                                 when (val response = onLoadPlaylistTracks(kind)) {
                                     is MusicResult.Success -> {
-                                        playlistTracks = parseTrackResults(response.payload)
+                                        playlistTracks = MusicJsonParser.tracks(response.payload)
                                         playlistMessage = if (playlistTracks.isEmpty()) "В этом плейлисте пока нет доступных треков."
                                             else "Треков в «$title»: ${playlistTracks.size}"
                                     }
@@ -427,8 +462,14 @@ private fun LibraryScreen(
                     }.padding(vertical = 7.dp)
                 )
             }
-            playlistTracks.forEachIndexed { index, item ->
-                Text("${index + 1}. $item", color = Color.White, fontSize = 13.sp, lineHeight = 18.sp)
+            playlistTracks.forEach { track ->
+                Column(
+                    Modifier.fillMaxWidth().clickable { onPlayTrack(track) }.padding(vertical = 7.dp),
+                    verticalArrangement = Arrangement.spacedBy(3.dp)
+                ) {
+                    Text(track.title, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                    Text(track.artists.ifBlank { "Исполнитель не указан" }, color = Muted, fontSize = 12.sp)
+                }
             }
         }
     }
