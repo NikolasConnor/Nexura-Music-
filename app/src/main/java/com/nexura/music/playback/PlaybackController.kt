@@ -21,7 +21,8 @@ data class PlaybackUiState(
 
 class PlaybackController(
     context: Context,
-    private val onStateChanged: (PlaybackUiState) -> Unit
+    private val onStateChanged: (PlaybackUiState) -> Unit,
+    private val onTrackEnded: () -> Unit = {}
 ) {
     private val appContext = context.applicationContext
     private val mainExecutor = ContextCompat.getMainExecutor(appContext)
@@ -34,7 +35,10 @@ class PlaybackController(
 
     private val listener = object : Player.Listener {
         override fun onIsPlayingChanged(isPlaying: Boolean) = publish()
-        override fun onPlaybackStateChanged(playbackState: Int) = publish()
+        override fun onPlaybackStateChanged(playbackState: Int) {
+            publish()
+            if (playbackState == Player.STATE_ENDED) onTrackEnded()
+        }
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) = publish()
         override fun onPlayerError(error: PlaybackException) {
             val current = snapshot()
