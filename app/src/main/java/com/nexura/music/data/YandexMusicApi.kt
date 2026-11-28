@@ -51,7 +51,9 @@ interface YandexMusicApi {
     suspend fun trackLyrics(
         @Header("Authorization") authorization: String,
         @Path("trackId") trackId: String,
-        @Query("format") format: String = "LRC"
+        @Query("format") format: String = "LRC",
+        @Query("timeStamp") timestamp: Long,
+        @Query("sign") signature: String
     ): JsonObject
 
     @GET
