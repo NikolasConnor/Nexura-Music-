@@ -76,9 +76,14 @@ class MusicRepository(
                 })
             }
 
-            val fullTracksResponse = api.tracks(auth, trackIds.joinToString(","))
-            val fullTracks = extractTrackArray(fullTracksResponse)
-                ?: return MusicResult.Failure("Получены ID избранных треков, но API вернул неожиданный формат метаданных.")
+            val fullTracks = JsonArray()
+            // Keep requests small enough for URL and gateway limits on large libraries.
+            trackIds.chunked(50).forEach { batch ->
+                val response = api.tracks(auth, batch.joinToString(","))
+                val resolved = extractTrackArray(response)
+                    ?: return MusicResult.Failure("Получены ID избранных треков, но API вернул неожиданный формат метаданных.")
+                resolved.forEach { fullTracks.add(it) }
+            }
             MusicResult.Success(JsonObject().apply {
                 add("result", JsonObject().apply { add("tracks", JsonObject().apply { add("results", fullTracks) }) })
             })
