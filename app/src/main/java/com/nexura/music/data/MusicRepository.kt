@@ -1,6 +1,7 @@
 package com.nexura.music.data
 
 import com.google.gson.JsonArray
+import com.google.gson.JsonElement
 import android.util.Xml
 import com.google.gson.JsonObject
 import java.io.StringReader
@@ -87,7 +88,15 @@ class MusicRepository(
             val fullTracks = JsonArray()
             // Keep requests small enough for URL and gateway limits on large libraries.
             trackIds.chunked(50).forEach { batch ->
-                val response = api.tracks(auth, batch.joinToString(","))
+                val response = try {
+                    api.tracksPost(auth, batch)
+                } catch (error: HttpException) {
+                    if (error.code() == 404 || error.code() == 405 || error.code() == 501) {
+                        api.tracksGet(auth, batch.joinToString(","))
+                    } else {
+                        throw error
+                    }
+                }
                 val resolved = extractTrackArray(response)
                     ?: return MusicResult.Failure("Получены ID избранных треков, но API вернул неожиданный формат метаданных.")
                 resolved.forEach { fullTracks.add(it) }
@@ -245,8 +254,10 @@ class MusicRepository(
     private fun com.google.gson.JsonElement.primitiveText(): String? =
         takeUnless { it.isJsonNull || !it.isJsonPrimitive }?.asString?.takeIf { it.isNotBlank() }
 
-    private fun extractTrackArray(payload: JsonObject): JsonArray? {
-        val result = payload.get("result") ?: return null
+    private fun extractTrackArray(payload: JsonElement): JsonArray? {
+        if (payload.isJsonArray) return payload.asJsonArray
+        if (!payload.isJsonObject) return null
+        val result = payload.asJsonObject.get("result") ?: return null
         if (result.isJsonArray) return result.asJsonArray
         if (!result.isJsonObject) return null
         val resultObject = result.asJsonObject
