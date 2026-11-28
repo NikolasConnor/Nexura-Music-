@@ -100,6 +100,25 @@ class MusicRepository(
         }
     }
 
+    suspend fun setTrackLiked(trackId: String, liked: Boolean): MusicResult {
+        if (trackId.isBlank()) return MusicResult.Failure("Не указан ID трека")
+        val token = tokenVault.readMusicToken()
+            ?: return MusicResult.Failure("Подключите отдельный токен Яндекс Музыки в настройках")
+        val auth = authorization(token)
+        return try {
+            val account = api.accountStatus(auth)
+            val accountObject = account.getAsJsonObject("result")?.getAsJsonObject("account")
+            val userId = accountObject?.get("uid")?.primitiveText()
+                ?: accountObject?.get("user_id")?.primitiveText()
+                ?: return MusicResult.Failure("Музыкальный API не вернул ID аккаунта.")
+            val response = if (liked) api.likeTrack(auth, userId, trackId)
+                else api.unlikeTrack(auth, userId, trackId)
+            MusicResult.Success(response)
+        } catch (error: Exception) {
+            MusicResult.Failure(musicError(error))
+        }
+    }
+
     suspend fun playlists(): MusicResult {
         val token = tokenVault.readMusicToken()
             ?: return MusicResult.Failure("Подключите отдельный токен Яндекс Музыки в настройках")
