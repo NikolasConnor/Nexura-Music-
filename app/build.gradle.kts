@@ -25,7 +25,7 @@ android {
         targetSdk = 36
         versionCode = 1
         versionName = "0.1.0"
-        manifestPlaceholders["appAuthRedirectScheme"] = "com.nexura.music"
+        manifestPlaceholders["YANDEX_CLIENT_ID"] = yandexClientId
         buildConfigField("String", "YANDEX_CLIENT_ID", "\"$yandexClientId\"")
     }
 
@@ -64,7 +64,7 @@ dependencies {
     implementation("com.squareup.retrofit2:converter-gson:2.11.0")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("androidx.browser:browser:1.9.0")
-    implementation("net.openid:appauth:0.11.1")
+    implementation("com.yandex.android:authsdk:3.1.3")
 
     debugImplementation("androidx.compose.ui:ui-tooling")
 }
